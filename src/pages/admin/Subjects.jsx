@@ -66,7 +66,25 @@ export default function Subjects() {
   };
 
   useEffect(() => {
-    load();
+    let cancelled = false;
+    Promise.all([getAllSubjects(), getAllPapers()])
+      .then(([subjects, papers]) => {
+        if (cancelled) return;
+        const counts = {};
+        papers.forEach((p) => {
+          if (p.subjectId) counts[p.subjectId] = (counts[p.subjectId] ?? 0) + 1;
+        });
+        setRows(subjects.map((s) => ({ ...s, paperCount: counts[s.id] ?? 0 })));
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e?.message ? `Failed to load subjects: ${e.message}` : "Failed to load subjects.");
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const toggleActive = async (id) => {

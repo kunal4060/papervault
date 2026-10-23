@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Icon from "./Icon.jsx";
 import BrandLogo from "./BrandLogo.jsx";
@@ -18,9 +18,11 @@ export default function Navbar() {
   const { pathname } = useLocation();
   const section = pathname.split("/").filter(Boolean)[0] ?? "";
 
-  useEffect(() => {
+  const [prevPath, setPrevPath] = useState(pathname);
+  if (prevPath !== pathname) {
+    setPrevPath(pathname);
     setOpen(false);
-  }, [pathname]);
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-hairline bg-canvas-subtle/80 backdrop-blur-xl transition-colors duration-300">

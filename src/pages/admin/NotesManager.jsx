@@ -10,7 +10,7 @@
  * collection("notes"): addDoc on upload, deleteDoc on delete.
  * PDF → Storage notes/{code}/m{module}/{file}.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { AdminShell, CodeChip, EmptyState, IcoDoc, IcoTrash, IcoUpload } from "./adminUi.jsx";
 import {
   Button,
@@ -52,6 +52,19 @@ export default function NotesManager() {
 
   const formSubject = subjects.find((s) => s.id === form.subjectId);
 
+  const loadModules = useCallback(async (subjectId) => {
+    if (!subjectId) return;
+    setModulesLoading(true);
+    try {
+      const syl = await getSyllabus(subjectId);
+      setFormModules(syl?.modules ?? []);
+    } catch {
+      setFormModules([]);
+    } finally {
+      setModulesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -76,19 +89,7 @@ export default function NotesManager() {
         setLoading(false);
       }
     })();
-  }, []);
-
-  const loadModules = async (subjectId) => {
-    setModulesLoading(true);
-    try {
-      const syl = await getSyllabus(subjectId);
-      setFormModules(syl?.modules ?? []);
-    } catch {
-      setFormModules([]);
-    } finally {
-      setModulesLoading(false);
-    }
-  };
+  }, [loadModules]);
 
   const setF = (k) => async (e) => {
     const v = e.target.value;

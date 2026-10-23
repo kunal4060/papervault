@@ -233,35 +233,32 @@ export default function Moderation() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [pending, rej, subjects] = await Promise.all([
-        getPendingUploads(),
-        getRejectedUploads(),
-        getAllSubjects(),
-      ]);
-      setQueue(pending);
-      setRejected(rej);
-      const map = {};
-      subjects.forEach((s) => {
-        map[s.id] = s.name;
-      });
-      setSubjectMap(map);
-    } catch (e) {
-      setError(
-        e?.message
-          ? `Failed to load moderation queue: ${e.message}`
-          : "Failed to load moderation queue."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    load();
+    let cancelled = false;
+    Promise.all([getPendingUploads(), getRejectedUploads(), getAllSubjects()])
+      .then(([pending, rej, subjects]) => {
+        if (cancelled) return;
+        setQueue(pending);
+        setRejected(rej);
+        const map = {};
+        subjects.forEach((s) => {
+          map[s.id] = s.name;
+        });
+        setSubjectMap(map);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(
+          e?.message
+            ? `Failed to load moderation queue: ${e.message}`
+            : "Failed to load moderation queue."
+        );
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleApprove = async (id) => {

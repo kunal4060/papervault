@@ -11,21 +11,23 @@ import { getSyllabus, getNotes } from "../firebase/db.js";
  * @returns {{ syllabus: Object|null, notes: Array, loading: boolean, error: Error|null }}
  */
 export function useSyllabus(subjectId) {
+  const [prevSubjectId, setPrevSubjectId] = useState(subjectId);
   const [syllabus, setSyllabus] = useState(null);
   const [notes, setNotes] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(subjectId));
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    if (!subjectId) {
-      setSyllabus(null);
-      setNotes([]);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
+  if (prevSubjectId !== subjectId) {
+    setPrevSubjectId(subjectId);
+    setSyllabus(null);
+    setNotes([]);
+    setLoading(Boolean(subjectId));
     setError(null);
+  }
+
+  useEffect(() => {
+    if (!subjectId) return;
+    let cancelled = false;
     Promise.all([getSyllabus(subjectId), getNotes(subjectId)])
       .then(([syl, nts]) => {
         if (!cancelled) {

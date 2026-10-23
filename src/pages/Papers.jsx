@@ -344,8 +344,6 @@ function SubjectDetail({ subjectId }) {
   const [resolvedId, setResolvedId] = useState(null);
   useEffect(() => {
     let cancelled = false;
-    setSubjectLoading(true);
-    setResolvedId(null);
     resolveSubject(subjectId)
       .then((s) => {
         if (!cancelled) {

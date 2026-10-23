@@ -14,7 +14,6 @@ import {
 } from "../components/sections.jsx";
 import {
   FloatingParticleField,
-  DepthLayer,
   FloatingRing,
   FloatingFrame,
   FloatingGrid,

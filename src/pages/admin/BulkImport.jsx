@@ -89,7 +89,22 @@ export default function BulkImport() {
   };
 
   useEffect(() => {
-    refresh();
+    let cancelled = false;
+    Promise.all([getAllSubjects(), getAllPapers()])
+      .then(([subs, papers]) => {
+        if (cancelled) return;
+        setExistingCodes(new Set(subs.map((s) => s.code)));
+        setExistingUrls(new Set(papers.map((p) => p.fileUrl).filter(Boolean)));
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setSubjectState((s) => ({ ...s, error: e?.message || "Failed to load data" }));
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const createSubjects = async () => {

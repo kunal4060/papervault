@@ -19,17 +19,19 @@ export default function Card3D({
   const target = useRef({ rx: 0, ry: 0, gx: 50, gy: 50 });
   const current = useRef({ rx: 0, ry: 0, gx: 50, gy: 50 });
   const [isHovered, setIsHovered] = useState(false);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)
+  );
 
   useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setPrefersReducedMotion(mq.matches);
     const handler = (e) => setPrefersReducedMotion(e.matches);
     mq.addEventListener("change", handler);
     return () => mq.removeEventListener("change", handler);
   }, []);
 
-  const animate = useCallback(() => {
+  const animate = useCallback(function step() {
     // Smooth lerp (10% per frame delta)
     const factor = 0.12;
     current.current.rx += (target.current.rx - current.current.rx) * factor;
@@ -60,7 +62,7 @@ export default function Card3D({
       Math.abs(target.current.rx - current.current.rx) +
       Math.abs(target.current.ry - current.current.ry);
     if (dist > 0.01 || isHovered) {
-      rafId.current = requestAnimationFrame(animate);
+      rafId.current = requestAnimationFrame(step);
     } else {
       rafId.current = null;
     }

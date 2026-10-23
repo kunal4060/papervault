@@ -160,12 +160,8 @@ export default function MyUploads() {
   const [listLoading, setListLoading] = useState(true);
 
   useEffect(() => {
-    if (!user) {
-      setListLoading(false);
-      return;
-    }
+    if (!user) return;
     let cancelled = false;
-    setListLoading(true);
     (async () => {
       try {
         const [rows, subs] = await Promise.all([

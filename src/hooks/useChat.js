@@ -20,18 +20,20 @@ import {
  *            deleteMessage: (messageId: string) => Promise<void> }}
  */
 export function useChat(roomId) {
+  const [prevRoomId, setPrevRoomId] = useState(roomId);
   const [messages, setMessages] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(roomId));
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    if (!roomId) {
-      setMessages([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+  if (prevRoomId !== roomId) {
+    setPrevRoomId(roomId);
+    setMessages([]);
+    setLoading(Boolean(roomId));
     setError(null);
+  }
+
+  useEffect(() => {
+    if (!roomId) return;
     const unsub = subscribeChatMessages(roomId, (msgs, err) => {
       if (err) {
         setError(err);

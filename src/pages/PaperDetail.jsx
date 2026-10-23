@@ -458,16 +458,42 @@ export default function PaperDetail({ paperId }) {
   const [loading, setLoading] = useState(true);
   const [showReport, setShowReport] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
+  const [subject, setSubject] = useState(null);
+  const [similar, setSimilar] = useState([]);
   const viewerRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     getPaper(paperId)
       .then((p) => {
-        if (!cancelled) {
-          setPaper(p);
-          setLoading(false);
+        if (cancelled) return;
+        setPaper(p);
+        setLoading(false);
+        if (p?.id) {
+          setBookmarked(readBookmarks().includes(p.id));
+          bumpViews(p.id).catch(() => {});
+        }
+        if (p?.subjectId) {
+          getSubject(p.subjectId)
+            .then((s) => {
+              if (!cancelled) setSubject(s);
+            })
+            .catch(() => {});
+          getPapers(p.subjectId)
+            .then((rows) => {
+              if (!cancelled) {
+                setSimilar(
+                  rows
+                    .filter((x) => x.id !== p.id)
+                    .sort(
+                      (a, b) =>
+                        b.year - a.year || (b.downloads ?? 0) - (a.downloads ?? 0)
+                    )
+                    .slice(0, 4)
+                );
+              }
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {
@@ -480,61 +506,6 @@ export default function PaperDetail({ paperId }) {
       cancelled = true;
     };
   }, [paperId]);
-
-  // Bookmark state paper load hone ke baad sync karo.
-  useEffect(() => {
-    setBookmarked(paper ? readBookmarks().includes(paper.id) : false);
-    // View count — atomic increment, best-effort.
-    if (paper?.id) bumpViews(paper.id).catch(() => {});
-  }, [paper]);
-
-  const [subject, setSubject] = useState(null);
-  useEffect(() => {
-    if (!paper) {
-      setSubject(null);
-      return;
-    }
-    let cancelled = false;
-    getSubject(paper.subjectId)
-      .then((s) => {
-        if (!cancelled) setSubject(s);
-      })
-      .catch(() => {
-        /* subject fail → code fallback */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [paper]);
-
-  const [similar, setSimilar] = useState([]);
-  useEffect(() => {
-    if (!paper) {
-      setSimilar([]);
-      return;
-    }
-    let cancelled = false;
-    getPapers(paper.subjectId)
-      .then((rows) => {
-        if (!cancelled) {
-          setSimilar(
-            rows
-              .filter((p) => p.id !== paper.id)
-              .sort(
-                (a, b) =>
-                  b.year - a.year || (b.downloads ?? 0) - (a.downloads ?? 0)
-              )
-              .slice(0, 4)
-          );
-        }
-      })
-      .catch(() => {
-        /* similar fail → section hide */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [paper]);
 
   function toggleBookmark() {
     if (!paper) return;

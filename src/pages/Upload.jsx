@@ -281,14 +281,16 @@ export default function Upload() {
   const navigate = useNavigate();
   const { user, loading, signIn, authError } = useAuth();
 
-  const [code, setCode] = useState("");
-  const [examType, setExamType] = useState("");
-  const [year, setYear] = useState("");
-  const [slot, setSlot] = useState("");
-  const [faculty, setFaculty] = useState("");
+  const [initialDraft] = useState(() => consumeReuploadDraft());
+
+  const [code, setCode] = useState(() => initialDraft?.code || "");
+  const [examType, setExamType] = useState(() => initialDraft?.examType || "");
+  const [year, setYear] = useState(() => (initialDraft?.year ? String(initialDraft.year) : ""));
+  const [slot, setSlot] = useState(() => initialDraft?.slot || "");
+  const [faculty, setFaculty] = useState(() => initialDraft?.faculty || "");
   const [file, setFile] = useState(null);
   const [errors, setErrors] = useState({});
-  const [reuploadNote, setReuploadNote] = useState(false);
+  const [reuploadNote, setReuploadNote] = useState(() => Boolean(initialDraft));
 
   // pipeline state: "form" | "checking" | "success" | "duplicate" | "error"
   const [phase, setPhase] = useState("form");
@@ -318,19 +320,6 @@ export default function Upload() {
     return () => {
       cancelledLoad = true;
     };
-  }, []);
-
-  // re-upload draft (from MyUploads "Re-upload")
-  useEffect(() => {
-    const draft = consumeReuploadDraft();
-    if (draft) {
-      setCode(draft.code || "");
-      setExamType(draft.examType || "");
-      setYear(draft.year ? String(draft.year) : "");
-      setSlot(draft.slot || "");
-      setFaculty(draft.faculty || "");
-      setReuploadNote(true);
-    }
   }, []);
 
   useEffect(() => () => {

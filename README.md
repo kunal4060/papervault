@@ -44,7 +44,7 @@ PaperVault features an official brand emblem combining classical serif typograph
 
 - **Emblem Derivatives**:
   - `public/images/papervault-logo.png`: 1024×1024 master high-resolution brand asset.
-  - `public/images/papervault-logo-tight.png`: Optically framed variant optimized for UI badges and cards.
+  - `public/images/papervault-logo-tight.png`: Optically framed variant (744×744) optimized for UI badges and cards.
   - `public/images/papervault-icon-192.png`: 192×192 progressive web app and touch icon derivative.
   - `public/favicon.svg`: Vector SVG container with crisp raster fallback for browser tabs.
 - **Brand Placements**:
@@ -304,12 +304,47 @@ PaperVault/
 | :--- | :--- |
 | `npm run dev` | Starts Vite local development server with Hot Module Replacement. |
 | `npm run build` | Compiles production bundle and executes `scripts/prerender-subjects.mjs`. |
-| `npm run lint` | Runs `oxlint` for high-speed JavaScript and JSX code validation. |
+| `npm run lint` | Runs `oxlint` for high-speed JavaScript and JSX code validation (0 errors, 0 warnings). |
 | `npm run preview` | Serves the production `dist/` directory locally. |
 
 ---
 
-## 9. Performance & Accessibility Engineering
+## 9. Firebase Architecture & Firestore Collections
+
+PaperVault utilizes Firebase for authentication and Firestore as its distributed document store:
+
+| Collection | Schema & Key Fields | Purpose |
+| :--- | :--- | :--- |
+| `papers` | `subjectId`, `subjectCode`, `examType`, `year`, `slot`, `fileUrl`, `fileHash`, `status`, `downloads`, `views` | Approved academic question papers. |
+| `subjects` | `name`, `code`, `codes` (aliases), `program`, `semester`, `active` | Course catalog registry. |
+| `uploads` | `subjectId`, `examType`, `year`, `slot`, `fileUrl`, `fileHash`, `uploaderId`, `status` (`pending` / `ai_approved` / `rejected`), `verdict` | Incoming submissions awaiting moderation. |
+| `syllabus` | `subjectId`, `modules` (`[{ number, title, topics, weightage }]`), `updatedAt` | Official curriculum module definitions. |
+| `notes` | `subjectId`, `subjectCode`, `title`, `syllabusModule`, `fileUrl`, `pages`, `uploadedBy` | Verified student and faculty study notes. |
+| `requests` | `subjectId`, `examType`, `year`, `requestedBy` (`uid[]`), `status` | Paper request board with upvoting counter. |
+| `chatRooms` | `roomId` (`"lobby"` or `subjectId`), `messages` subcollection (`userId`, `text`, `createdAt`) | Real-time community discussion channels. |
+| `users` | `role` (`"admin"` / `"student"`), `email`, `displayName`, `createdAt` | RBAC access control for moderation console. |
+
+---
+
+## 10. PDF Extraction & Worker Workflow
+
+PaperVault runs client-side document processing without server roundtrips:
+1. **Isolated WebWorker Execution**: `pdfjs-dist` executes within a standalone ES module worker (`pdf.worker.min.mjs`), ensuring intensive binary unpacking and font decoding never blocks the browser UI thread or drops frame rates.
+2. **Deterministic Hash Ingestion**: During upload selection, the browser calculates a Web Crypto SHA-256 binary hash before triggering storage pipelines.
+3. **Chunk Splitting**: Rollup explicitly bundles PDF.js into an isolated `pdfjs` vendor chunk (`~430 kB`), preventing non-PDF routes from incurring document engine overhead.
+
+---
+
+## 11. Multi-Platform Responsiveness
+
+PaperVault is designed with independent layout rules for every screen category:
+- **Mobile Handsets (320px – 430px)**: Single-column tactile cards, touch-action gestures with gyro parallax disabled, full-width touch targets (minimum 44px), drawer navigation, and cropped branding badges.
+- **Tablets (768px – 1024px)**: Adaptive two-column catalog grids, balanced typography scales, and fluid card aspect ratios.
+- **Laptops & Desktops (1280px+)**: Multi-column spatial chambers, 3D mouse tracking, spring physics, and multi-tier Z-axis sheet separation.
+
+---
+
+## 12. Performance & Accessibility Engineering
 
 - **High-Refresh-Rate Display Optimization**:
   - Animations utilize `requestAnimationFrame` with delta-time calculation (`THREE.MathUtils.damp`) to guarantee identical physics across 60Hz, 90Hz, 120Hz, and 144Hz displays.
@@ -324,7 +359,31 @@ PaperVault/
 
 ---
 
-## 10. License
+## 13. Known Limitations & Roadmap
+
+- **Scanned Image PDFs**: Hand-written or photocopied question papers without an embedded text layer currently rely on cryptographic SHA-256 and metadata matching rather than full semantic vector embeddings. OCR pipeline integration is planned for a future update.
+- **Cloudinary Free Tier Bounds**: Large uploads are limited by raw bandwidth ceilings. Automated client-side PDF compression is slated for Phase 2.
+- **Gemini Free Tier Rate Limits**: Semantic check falls back to metadata tuple review if the AI Studio quota is reached.
+
+---
+
+## 14. Contributing
+
+Contributions from students and open-source developers are welcome!
+1. Fork the repository and create your feature branch:
+   ```bash
+   git checkout -b feature/amazing-feature
+   ```
+2. Validate code quality before committing:
+   ```bash
+   npm run lint
+   npm run build
+   ```
+3. Commit with structured commit messages and submit a Pull Request.
+
+---
+
+## 15. License
 
 This project is licensed under the [MIT License](LICENSE).
 
