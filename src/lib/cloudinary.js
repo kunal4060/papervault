@@ -20,6 +20,8 @@
  * import badalna hai.
  */
 
+import { validatePdfFile } from "../utils/validatePdf.js";
+
 const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || "xndxfpxi";
 const UPLOAD_PRESET =
   import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || "ahgnlkdd";
@@ -44,6 +46,8 @@ function assertReady() {
  */
 async function uploadPDF(file, publicId) {
   assertReady();
+  const fileErr = await validatePdfFile(file);
+  if (fileErr) throw new Error(fileErr);
   const form = new FormData();
   form.append("file", file);
   form.append("upload_preset", UPLOAD_PRESET);
@@ -97,17 +101,4 @@ export async function uploadNotePDF(file, subjectCode, moduleNum, fileName) {
  */
 export async function uploadSyllabusPDF(file, subjectCode) {
   return uploadPDF(file, `papervault/syllabus/${subjectCode}/syllabus`);
-}
-
-/**
- * File ka download URL nikalo.
- * Cloudinary URLs permanent hote hain — Firestore me `url` field me full
- * secure_url save karo; ye function purane path-style callers ke liye hai.
- * @param {string} pathOrUrl  public_id ya full https URL
- * @returns {Promise<string>} download URL
- */
-export async function getFileUrl(pathOrUrl) {
-  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-  assertReady();
-  return `https://res.cloudinary.com/${CLOUD_NAME}/raw/upload/${pathOrUrl}`;
 }
