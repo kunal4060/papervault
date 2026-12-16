@@ -250,36 +250,6 @@ export function FloatingRing({
 }
 
 // --------------------------------------------------------------------------
-// 5. FloatingOrb — Geodesic / wireframe spatial orb
-// --------------------------------------------------------------------------
-export function FloatingOrb({
-  size = 120,
-  opacity = 0.2,
-  className = "",
-  style = {},
-}) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute select-none ${className}`}
-      style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        ...style,
-      }}
-    >
-      <div
-        className="relative h-full w-full rounded-full border border-white/20 bg-gradient-to-tr from-white/[0.04] to-transparent shadow-[0_0_40px_rgba(255,255,255,0.06)]"
-        style={{ opacity }}
-      >
-        <div className="absolute inset-1 rounded-full border border-dashed border-white/10" />
-        <div className="absolute left-1/2 top-1/2 h-1/2 w-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/20" />
-      </div>
-    </div>
-  );
-}
-
-// --------------------------------------------------------------------------
 // 6. FloatingFrame — Minimalist technical bounding box
 // --------------------------------------------------------------------------
 export function FloatingFrame({
@@ -387,38 +357,6 @@ export function FloatingParticleField({
           }}
         />
       ))}
-    </div>
-  );
-}
-
-// --------------------------------------------------------------------------
-// 9. FloatingCube — Minimalist wireframe rotating cube
-// --------------------------------------------------------------------------
-export function FloatingCube({
-  size = 50,
-  opacity = 0.25,
-  className = "",
-  style = {},
-}) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute select-none preserve-3d ${className}`}
-      style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        opacity,
-        animation: "spin 24s linear infinite",
-        ...style,
-      }}
-    >
-      <div className="relative h-full w-full preserve-3d">
-        <div className="absolute inset-0 border border-white/30" />
-        <div
-          className="absolute inset-0 border border-white/20"
-          style={{ transform: "rotateX(45deg) rotateY(45deg)" }}
-        />
-      </div>
     </div>
   );
 }
