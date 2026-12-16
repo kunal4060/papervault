@@ -48,7 +48,7 @@ function FilterChip({ active, onClick, children }) {
     <button
       type="button"
       onClick={onClick}
-      className={`group relative inline-flex min-h-[42px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
+      className={`group relative inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
         active
           ? "border-white bg-white text-black shadow-[0_4px_20px_rgba(255,255,255,0.3)] -translate-y-0.5 scale-[1.04]"
           : "border-[#262626] bg-[#111111] text-[#888888] hover:border-[#555555] hover:text-white hover:bg-[#161616]"
@@ -117,7 +117,7 @@ function SubjectGrid() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search course code… e.g. CSE3002"
-          className="min-h-[48px] w-full rounded-xl border border-hairline bg-surface pl-11 pr-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim focus:border-accent focus:outline-none"
+          className="min-h-[48px] w-full rounded-xl border border-hairline-bright bg-surface pl-11 pr-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim focus:border-accent focus:outline-none"
           aria-label="Search subject or course code"
         />
       </div>
@@ -144,7 +144,7 @@ function SubjectGrid() {
           </div>
         ) : (
           <>
-            <p className="micro mb-3">
+            <p className="micro mb-3" role="status">
               {filtered.length} subject{filtered.length === 1 ? "" : "s"}
             </p>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
@@ -231,14 +231,14 @@ function SubjectAiAnalysis({ papers }) {
             key={exam}
             type="button"
             onClick={() => setExamTab(exam)}
-            className={`inline-flex min-h-[42px] items-center rounded-full border px-4 py-1.5 font-mono text-[12px] font-semibold transition-all ${
+            className={`inline-flex min-h-[44px] items-center rounded-full border px-4 py-1.5 font-mono text-[12px] font-semibold transition-all ${
               examTab === exam
                 ? "border-white bg-white text-canvas shadow-[0_2px_12px_rgba(255,255,255,0.2)]"
                 : "border-hairline bg-surface text-text-dim hover:border-hairline-bright hover:text-white"
             }`}
           >
             {exam}
-            <span className="ml-1.5 opacity-70">{byExam[exam].analyzed}</span>
+            <span className="ml-1.5 font-medium">{byExam[exam].analyzed}</span>
           </button>
         ))}
       </div>
@@ -605,7 +605,7 @@ export default function Papers({ subjectId = null }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-      <main>{subjectId ? <SubjectDetail subjectId={subjectId} /> : <SubjectGrid />}</main>
+      <main id="main">{subjectId ? <SubjectDetail subjectId={subjectId} /> : <SubjectGrid />}</main>
     </div>
   );
 }
