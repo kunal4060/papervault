@@ -3,6 +3,7 @@
  * 100% original. Mobile-first primitives: buttons, cards, chips,
  * inputs, badges, labels. Inline SVG only — no emoji.
  */
+import { cloneElement, isValidElement, useId } from "react";
 import Icon from "./Icon.jsx";
 
 // ---------- shared ----------
@@ -48,7 +49,7 @@ export function Card({ className = "", children, ...props }) {
 }
 
 // ---------- Form atoms ----------
-const inputBase = `w-full ${minTouch} rounded-[10px] bg-surface-plus border border-hairline text-text placeholder:text-text-dim/80 px-4 text-sm transition-colors hover:border-text-dim/50 focus:border-accent ${focusRing}`;
+const inputBase = `w-full ${minTouch} rounded-[10px] bg-surface-plus border border-hairline-bright text-text placeholder:text-text-dim px-4 text-sm transition-colors hover:border-text-dim/50 focus:border-accent ${focusRing}`;
 
 export function Input({ className = "", ...props }) {
   return <input className={`${inputBase} ${className}`} {...props} />;
@@ -90,7 +91,20 @@ export function Select({ className = "", children, ...props }) {
 //   1) <FieldLabel>Label text</FieldLabel>              — children is the label (admin pages)
 //   2) <FieldLabel label="..." hint="..." error="...">  — children is the field (Upload page)
 export function FieldLabel({ htmlFor, label, hint, error, children, className = "" }) {
+  const uid = useId().replace(/:/g, "");
   if (label !== undefined) {
+    const base = htmlFor ?? `field-${uid}`;
+    const hintId = hint && !error ? `${base}-hint` : undefined;
+    const errorId = error ? `${base}-error` : undefined;
+    const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
+    const field = isValidElement(children)
+      ? cloneElement(children, {
+          "aria-describedby": [children.props["aria-describedby"], describedBy]
+            .filter(Boolean)
+            .join(" ") || undefined,
+          "aria-invalid": error ? true : children.props["aria-invalid"],
+        })
+      : children;
     return (
       <div className={className}>
         <label
@@ -99,12 +113,12 @@ export function FieldLabel({ htmlFor, label, hint, error, children, className = 
         >
           {label}
         </label>
-        {children}
+        {field}
         {hint && !error && (
-          <p className="mt-1 text-xs leading-relaxed text-text-dim">{hint}</p>
+          <p id={hintId} className="mt-1 text-xs leading-relaxed text-text-dim">{hint}</p>
         )}
         {error && (
-          <p className="mt-1 text-xs font-medium text-brick" role="alert">
+          <p id={errorId} className="mt-1 text-xs font-medium text-brick" role="alert">
             {error}
           </p>
         )}
@@ -259,7 +273,7 @@ export function ProgressSteps({ steps, current, state }) {
                 ? "border-accent-dim bg-accent/5"
                 : done
                   ? "border-hairline"
-                  : "border-hairline opacity-50"
+                  : "border-hairline"
             }`}
           >
             <span
