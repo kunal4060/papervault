@@ -139,9 +139,13 @@ export default function Home() {
 
       <div className="relative z-10">
         <Navbar />
-        <main>
+        <main id="main">
           <SearchHero onSearch={(q, exam) => handleSearch(navigate, q, exam)} />
-          <StatStrip stats={stats ?? { papers: 0, subjects: 0, notes: 0 }} failed={statsFailed} />
+          <StatStrip
+            stats={stats ?? { papers: 0, subjects: 0, notes: 0 }}
+            failed={statsFailed}
+            loading={!stats && !statsFailed}
+          />
 
           <div className="relative mx-auto max-w-6xl px-4 lg:max-w-7xl xl:max-w-[1400px]">
             {/* Exam Countdown with spatial depth */}
@@ -265,7 +269,7 @@ export default function Home() {
                   {/* Internal ambient corner guide */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-3 top-3 hidden font-mono text-[9px] uppercase tracking-widest text-text-dim/40 sm:block"
+                    className="pointer-events-none absolute right-3 top-3 hidden font-mono text-[9px] uppercase tracking-widest text-text-dim sm:block"
                   >
                     INDEX // VERIFIED
                   </div>
