@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import Icon from "./Icon.jsx";
 import BrandLogo from "./BrandLogo.jsx";
-import HeroScene from "./3d/HeroScene.jsx";
+const HeroScene = lazy(() => import("./3d/HeroScene.jsx"));
 import Card3D from "./3d/Card3D.jsx";
 import { FloatingRing, FloatingFrame, DepthLayer } from "./3d/FloatingSpace.jsx";
 
@@ -57,7 +57,7 @@ function ArchiveStack() {
                 <p className="font-display text-[28px] font-extrabold tracking-tight text-white">
                   CSE3002
                 </p>
-                <span className="font-mono text-[10px] text-[#555555]">
+                <span className="font-mono text-[10px] text-text-dim">
                   CORE // 4 CR
                 </span>
               </div>
@@ -109,7 +109,9 @@ export default function SearchHero({ onSearch }) {
   return (
     <section className="relative overflow-hidden border-b border-hairline bg-canvas">
       {/* 3D WebGL Hero Canvas Layer */}
-      <HeroScene />
+      <Suspense fallback={<div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(255,255,255,0.06),transparent)]" />}>
+        <HeroScene />
+      </Suspense>
 
       {/* Atmospheric deep space lighting */}
       <div
@@ -177,7 +179,7 @@ export default function SearchHero({ onSearch }) {
                   key={c}
                   type="button"
                   onClick={() => setExam(c)}
-                  className={`group relative inline-flex min-h-[42px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
+                  className={`group relative inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
                     exam === c
                       ? "border-white bg-white text-black shadow-[0_4px_20px_rgba(255,255,255,0.3)] -translate-y-0.5 scale-[1.04]"
                       : "border-[#262626] bg-[#111111]/80 text-[#888888] hover:border-[#555555] hover:text-white hover:bg-[#161616]"
