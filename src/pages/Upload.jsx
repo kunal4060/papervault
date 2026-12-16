@@ -27,7 +27,6 @@ import { getSubjects, getPapers, createUpload } from "../firebase/db.js";
 import { uploadPaperPDF } from "../lib/cloudinary.js"; // Cloudinary (free tier) — was firebase/storage.js
 import { checkDuplicate } from "../ai/duplicateCheck.js";
 import { sha256Hex } from "../utils/fileHash.js";
-import { extractText } from "../utils/pdfText.js";
 import { buildPaperFileName } from "../utils/fileName.js";
 import Icon from "../components/Icon.jsx";
 import Navbar from "../components/Navbar.jsx";
@@ -121,8 +120,9 @@ function SubjectCombobox({ value, onChange, error, options, loading }) {
         }}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={selected ? `Subject (course code): ${selected.code} ${selected.subject.name}` : "Subject (course code)"}
         className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[10px] border bg-canvas px-3.5 text-sm transition-colors focus:outline-none ${
-          error ? "border-brick/60" : "border-hairline focus:border-accent-dim"
+          error ? "border-brick/60" : "border-hairline-bright focus:border-accent-dim"
         }`}
       >
         {selected ? (
@@ -131,7 +131,7 @@ function SubjectCombobox({ value, onChange, error, options, loading }) {
             <span className="truncate text-text-dim">{selected.subject.name}</span>
           </span>
         ) : (
-          <span className="text-text-dim/70">Search course code or subject…</span>
+          <span className="text-text-dim">Search course code or subject…</span>
         )}
         <Icon name="chevR" size={16} className="rotate-90 text-text-dim" />
       </button>
@@ -209,6 +209,7 @@ function Dropzone({ file, onFile, onClear, error }) {
       {!file ? (
         <button
           type="button"
+          aria-label="Choose PDF file"
           onClick={() => inputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();
@@ -247,7 +248,7 @@ function Dropzone({ file, onFile, onClear, error }) {
             type="button"
             onClick={onClear}
             aria-label="Remove file"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-text-dim hover:bg-surface-plus hover:text-text"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-dim hover:bg-surface-plus hover:text-text"
           >
             <Icon name="close" size={16} />
           </button>
@@ -404,6 +405,8 @@ export default function Upload() {
       // Step 1 — Metadata (§4 step 3: text sample)
       setStep(1);
       await sleep(450);
+      const { extractText } = await import("../utils/pdfText.js")
+        .catch(() => ({ extractText: async () => "" })); // chunk fail = no text, same as extraction fail
       const textSample = await extractText(file, 2000);
 
       // Step 2 — Similarity (embedding compare; simulated beat)
@@ -538,7 +541,7 @@ export default function Upload() {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-    <div className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
+    <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
       {/* header */}
       <div className="mb-6 lg:mb-8">
         <p className="micro mb-2">Contribute</p>
@@ -583,8 +586,9 @@ export default function Upload() {
           </FieldLabel>
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            <FieldLabel label="Year" error={errors.year}>
+            <FieldLabel label="Year" htmlFor="upload-year" error={errors.year}>
               <Select
+                id="upload-year"
                 value={year}
                 onChange={(e) => { setYear(e.target.value); setErrors((p) => ({ ...p, year: undefined })); }}
               >
@@ -594,8 +598,9 @@ export default function Upload() {
                 ))}
               </Select>
             </FieldLabel>
-            <FieldLabel label="Slot" hint="e.g. F1, B2 — as indicated on schedule" error={errors.slot}>
+            <FieldLabel label="Slot" htmlFor="upload-slot" hint="e.g. F1, B2 — as indicated on schedule" error={errors.slot}>
               <Input
+                id="upload-slot"
                 list="slot-suggestions"
                 value={slot}
                 onChange={(e) => { setSlot(e.target.value); setErrors((p) => ({ ...p, slot: undefined })); }}
@@ -611,8 +616,9 @@ export default function Upload() {
             </FieldLabel>
           </div>
 
-          <FieldLabel label="Faculty (optional)">
+          <FieldLabel label="Faculty (optional)" htmlFor="upload-faculty">
             <Input
+              id="upload-faculty"
               value={faculty}
               onChange={(e) => setFaculty(e.target.value)}
               placeholder="e.g. Dr. Rajesh Kumar"
@@ -621,7 +627,7 @@ export default function Upload() {
           </FieldLabel>
 
           <div>
-            <label className="micro mb-2 block">PDF file</label>
+            <span className="micro mb-2 block" aria-hidden="true">PDF file</span>
             <Dropzone file={file} onFile={handleFile} onClear={() => setFile(null)} error={errors.file} />
           </div>
 
@@ -657,7 +663,7 @@ export default function Upload() {
             <p className="text-xs leading-relaxed text-text-dim">
               Upload clear, high-resolution scans for rapid indexing and text extraction.
               Canonical filename format:{" "}
-              <span className="font-mono text-text-dim/80">CSE3002-CAT2-2025-F1.pdf</span>
+              <span className="font-mono text-text-dim">CSE3002-CAT2-2025-F1.pdf</span>
             </p>
           </Card>
         </aside>
@@ -696,7 +702,7 @@ export default function Upload() {
             {aiApproved
               ? "Automated verification confirmed uniqueness and auto-approved this document. A moderator will finalize publishing."
               : "Your document is queued for moderator verification and will be published once approved."}
-            <span className="mt-2 block font-mono text-xs text-text-dim/80">status: {aiApproved ? "AI_APPROVED" : "PENDING_REVIEW"}</span>
+            <span className="mt-2 block font-mono text-xs text-text-dim">status: {aiApproved ? "AI_APPROVED" : "PENDING_REVIEW"}</span>
           </p>
           <div className="mt-5 rounded-[10px] border border-hairline bg-canvas px-4 py-3">
             <p className="micro mb-1">Canonical Filename</p>
@@ -724,7 +730,7 @@ export default function Upload() {
             Duplicate Detected
           </h2>
           <p className="mt-2 text-sm text-text-dim">{verdict.reason}</p>
-          <p className="mt-1 font-mono text-xs text-text-dim/80">
+          <p className="mt-1 font-mono text-xs text-text-dim">
             code: {errorCodeOf(verdict)}
           </p>
           {verdict.duplicateOf && (
@@ -765,7 +771,7 @@ export default function Upload() {
             Upload Encountered an Issue
           </h2>
           <p className="mt-2 text-sm text-text-dim">{fail.message}</p>
-          <p className="mt-1 font-mono text-xs text-text-dim/80">code: {fail.code}</p>
+          <p className="mt-1 font-mono text-xs text-text-dim">code: {fail.code}</p>
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
             <Button className="flex-1" onClick={runCheck}>
               Retry Verification
@@ -776,7 +782,7 @@ export default function Upload() {
           </div>
         </Card>
       )}
-    </div>
+    </main>
     </div>
   );
 }
