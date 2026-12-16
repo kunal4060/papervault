@@ -17,6 +17,7 @@ const MyUploads = lazy(() => import("./pages/MyUploads.jsx"));
 const Requests = lazy(() => import("./pages/Requests.jsx"));
 const Chat = lazy(() => import("./pages/Chat.jsx"));
 const AdminGate = lazy(() => import("./pages/admin/AdminGate.jsx"));
+import NotFound from "./pages/NotFound.jsx";
 
 function PageFallback() {
   return (
@@ -33,7 +34,7 @@ function PageFallback() {
  *   /                                → Home
  *   /papers                          → papers subject grid
  *   /papers/:subjectId               → subject detail (year tabs, AI analysis)
- *   /papers/paper-xxx                → (legacy) paper detail — redirects to /paper/:id
+ *   /papers/paper-xxx                → (legacy) redirects via SubjectRoute to /paper/:id
  *   /paper/:paperId                  → paper detail
  *   /syllabus /syllabus/:subjectId    → syllabus
  *   /upload                          → upload flow
@@ -41,6 +42,7 @@ function PageFallback() {
  *   /requests                        → paper requests
  *   /chat                            → community chat
  *   /admin[/moderation|subjects|syllabus|notes|papers|users]
+ *   *                                → NotFound (404)
  *
  * Old hash URLs (/papers, /paper/xyz, ...) are redirected to real paths
  * by <HashRedirect/> so existing shared/WhatsApp links keep working.
@@ -91,9 +93,14 @@ function RouteMeta() {
       );
       return;
     }
-    const seg = "/" + pathname.split("/").filter(Boolean)[0];
-    const [title, desc] = ROUTE_META[seg] ?? ROUTE_META["/"];
-    applyMeta(title, desc);
+    const seg =
+      pathname === "/" ? "/" : "/" + pathname.split("/").filter(Boolean)[0];
+    const meta = ROUTE_META[seg];
+    if (!meta) {
+      applyMeta("Page Not Found — PaperVault", "This PaperVault page does not exist.");
+      return;
+    }
+    applyMeta(meta[0], meta[1]);
   }, [pathname]);
 
   return null;
@@ -123,6 +130,22 @@ function ScrollToTop() {
 
 function SubjectRoute() {
   const { subjectId } = useParams();
+  const { search, hash } = useLocation();
+  // Legacy /papers/paper-<id> (pre-BrowserRouter shared links) → canonical
+  // /paper/<id>. React Router has no partial dynamic segments, so this
+  // cannot be a "/papers/paper-:paperId" route — parse the prefix here.
+  if (subjectId?.startsWith("paper-") && subjectId.length > "paper-".length) {
+    return (
+      <Navigate
+        to={{
+          pathname: `/paper/${encodeURIComponent(subjectId.slice("paper-".length))}`,
+          search,
+          hash,
+        }}
+        replace
+      />
+    );
+  }
   return <Papers key={subjectId} subjectId={subjectId} />;
 }
 
@@ -136,12 +159,6 @@ function SyllabusRoute() {
   return <Syllabus subjectId={subjectId ?? null} />;
 }
 
-function LegacyPaperInPapers() {
-  // /papers/paper-xxx purana pattern → /paper/xxx
-  const { subjectId } = useParams();
-  return <Navigate to={`/paper/${subjectId}`} replace />;
-}
-
 export default function App() {
   return (
     <BrowserRouter basename="/papervault">
@@ -152,7 +169,6 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/papers" element={<Papers />} />
-        <Route path="/papers/paper-:paperId" element={<LegacyPaperInPapers />} />
         <Route path="/papers/:subjectId" element={<SubjectRoute />} />
         <Route path="/paper/:paperId" element={<PaperRoute />} />
         <Route path="/syllabus" element={<SyllabusRoute />} />
@@ -162,7 +178,7 @@ export default function App() {
         <Route path="/requests" element={<Requests />} />
         <Route path="/chat" element={<Chat />} />
         <Route path="/admin/*" element={<AdminGate key="admin" />} />
-        <Route path="*" element={<Home />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>
     </BrowserRouter>
