@@ -8,7 +8,7 @@ export default defineConfig({
   // GitHub Pages project site: https://kunal4060.github.io/papervault/
   base: '/papervault/',
   build: {
-    chunkSizeWarningLimit: 800,
+    chunkSizeWarningLimit: 500,
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -24,7 +24,8 @@ export default defineConfig({
           if (
             id.includes('node_modules/react') ||
             id.includes('node_modules/react-dom') ||
-            id.includes('node_modules/react-router')
+            id.includes('node_modules/react-router') ||
+            id.includes('node_modules/scheduler')
           ) {
             return 'vendor'
           }

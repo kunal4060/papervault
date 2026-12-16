@@ -133,6 +133,7 @@ const TABS = [
 export function AdminShell({ active, title, subtitle, badge, children }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-black">Skip to content</a>
       <div className="mx-auto max-w-6xl px-4 py-6 md:py-10">
         <div className="mb-4 flex items-center justify-between border-b border-hairline pb-4">
           <Link to="/" className="group inline-flex items-center">
@@ -179,7 +180,7 @@ export function AdminShell({ active, title, subtitle, badge, children }) {
               Logout
             </Link>
           </nav>
-          <div className="mt-6 min-w-0 md:mt-0">{children}</div>
+          <main id="main" className="mt-6 min-w-0 md:mt-0">{children}</main>
         </div>
       </div>
     </div>
@@ -195,38 +196,6 @@ export function StatCard({ label, value, sub, highlight = false }) {
         {highlight ? <span className="hl-soft">{value}</span> : value}
       </div>
       {sub && <p className="mt-1 text-xs text-text-dim">{sub}</p>}
-    </div>
-  );
-}
-
-// ----------------------------------------------------- div-bar week chart ---
-/**
- * Vertical div-bar chart (Direction A: no chart library, plain divs).
- * data: [{ label: "M", value: 420 }]
- */
-export function WeekChart({ data }) {
-  const max = Math.max(...data.map((d) => d.value), 1);
-  return (
-    <div
-      className="flex h-44 items-end gap-2 md:gap-3"
-      role="img"
-      aria-label="Downloads per day, last 7 days"
-    >
-      {data.map((d) => (
-        <div key={d.label} className="flex h-full flex-1 flex-col justify-end">
-          <div className="mb-1 text-center font-mono text-[10px] tabular-nums text-text-dim">
-            {d.value}
-          </div>
-          <div
-            className="w-full rounded-t-[4px] bg-accent/85 transition-[height]"
-            style={{ height: `${Math.max(6, (d.value / max) * 100)}%` }}
-            title={`${d.label}: ${d.value} downloads`}
-          />
-          <div className="mt-1.5 text-center text-[11px] font-semibold uppercase text-text-dim">
-            {d.label}
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

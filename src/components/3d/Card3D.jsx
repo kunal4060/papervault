@@ -2,7 +2,7 @@ import { useRef, useState, useEffect, useCallback } from "react";
 
 /**
  * Card3D — Hardware-accelerated 3D tilt container.
- * - Interpolated with requestAnimationFrame delta time (120Hz+ ready)
+ * - rAF lerp that STOPS once settled (hover-stationary and after leave)
  * - Dynamic specular sheen overlay
  * - Touch-safe, respects prefers-reduced-motion
  */
@@ -15,99 +15,125 @@ export default function Card3D({
   onClick,
 }) {
   const cardRef = useRef(null);
+  const sheenRef = useRef(null);
   const rafId = useRef(null);
-  const target = useRef({ rx: 0, ry: 0, gx: 50, gy: 50 });
-  const current = useRef({ rx: 0, ry: 0, gx: 50, gy: 50 });
-  const [isHovered, setIsHovered] = useState(false);
+  const hoveredRef = useRef(false);
+  const reducedRef = useRef(false);
+  const target = useRef({ rx: 0, ry: 0, gx: 50, gy: 50, s: 1 });
+  const current = useRef({ rx: 0, ry: 0, gx: 50, gy: 50, s: 1 });
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  const stop = useCallback(() => {
+    if (rafId.current) cancelAnimationFrame(rafId.current);
+    rafId.current = null;
+  }, []);
+
+  const animate = useCallback(() => {
+    rafId.current = null;
+    if (reducedRef.current || !cardRef.current) return;
+
+    const factor = 0.12;
+    for (const k of ["rx", "ry", "gx", "gy", "s"]) {
+      current.current[k] += (target.current[k] - current.current[k]) * factor;
+    }
+
+    const dist =
+      Math.abs(target.current.rx - current.current.rx) +
+      Math.abs(target.current.ry - current.current.ry) +
+      (Math.abs(target.current.gx - current.current.gx) +
+        Math.abs(target.current.gy - current.current.gy)) / 100 +
+      Math.abs(target.current.s - current.current.s) * 10;
+
+    if (dist <= 0.05) Object.assign(current.current, target.current); // snap
+
+    cardRef.current.style.transform = `perspective(1000px) rotateX(${current.current.rx.toFixed(
+      2
+    )}deg) rotateY(${current.current.ry.toFixed(2)}deg) scale3d(${current.current.s}, ${current.current.s}, 1)`;
+
+    if (sheenRef.current) {
+      sheenRef.current.style.background = `radial-gradient(circle at ${current.current.gx.toFixed(
+        1
+      )}% ${current.current.gy.toFixed(
+        1
+      )}%, rgba(255, 255, 255, 0.12) 0%, transparent 65%)`;
+      sheenRef.current.style.opacity = hoveredRef.current ? "1" : "0";
+    }
+
+    if (dist > 0.05) {
+      rafId.current = requestAnimationFrame(animate);
+    } else {
+      cardRef.current.style.willChange = ""; // settled: loop ends here
+    }
+  }, []);
+
+  const start = useCallback(() => {
+    if (!rafId.current && !reducedRef.current && cardRef.current) {
+      cardRef.current.style.willChange = "transform";
+      rafId.current = requestAnimationFrame(animate);
+    }
+  }, [animate]);
 
   useEffect(() => {
     const mq = window.matchMedia(
       "(prefers-reduced-motion: reduce), (hover: none) and (pointer: coarse)"
     );
-    setPrefersReducedMotion(mq.matches);
-    const handler = (e) => setPrefersReducedMotion(e.matches);
+    const apply = (matches) => {
+      reducedRef.current = matches;
+      setPrefersReducedMotion(matches);
+      if (matches) {
+        stop();
+        hoveredRef.current = false;
+        target.current = { rx: 0, ry: 0, gx: 50, gy: 50, s: 1 };
+        current.current = { ...target.current };
+        if (cardRef.current) {
+          cardRef.current.style.transform = "";
+          cardRef.current.style.willChange = "";
+        }
+        if (sheenRef.current) sheenRef.current.style.opacity = "0";
+      }
+    };
+    apply(mq.matches);
+    const handler = (e) => apply(e.matches);
     mq.addEventListener("change", handler);
     return () => mq.removeEventListener("change", handler);
-  }, []);
+  }, [stop]);
 
-  const animate = useCallback(() => {
-    // Smooth lerp (10% per frame delta)
-    const factor = 0.12;
-    current.current.rx += (target.current.rx - current.current.rx) * factor;
-    current.current.ry += (target.current.ry - current.current.ry) * factor;
-    current.current.gx += (target.current.gx - current.current.gx) * factor;
-    current.current.gy += (target.current.gy - current.current.gy) * factor;
-
-    if (cardRef.current && !prefersReducedMotion) {
-      cardRef.current.style.transform = `perspective(1000px) rotateX(${current.current.rx.toFixed(
-        2
-      )}deg) rotateY(${current.current.ry.toFixed(2)}deg) scale3d(${
-        isHovered ? scale : 1
-      }, ${isHovered ? scale : 1}, 1)`;
-
-      const sheen = cardRef.current.querySelector(".card-sheen");
-      if (sheen) {
-        sheen.style.background = `radial-gradient(circle at ${current.current.gx.toFixed(
-          1
-        )}% ${current.current.gy.toFixed(
-          1
-        )}%, rgba(255, 255, 255, 0.12) 0%, transparent 65%)`;
-        sheen.style.opacity = isHovered ? "1" : "0";
-      }
-    }
-
-    // Keep animating if moving
-    const dist =
-      Math.abs(target.current.rx - current.current.rx) +
-      Math.abs(target.current.ry - current.current.ry);
-    if (dist > 0.01 || isHovered) {
-      rafId.current = requestAnimationFrame(animate);
-    } else {
-      rafId.current = null;
-    }
-  }, [isHovered, prefersReducedMotion, scale]);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start(); // one frame; animate() re-checks settle and stops
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stop(); // unmount cleanup
+    };
+  }, [start, stop]);
 
   const handleMouseMove = (e) => {
-    if (prefersReducedMotion || !cardRef.current) return;
+    if (reducedRef.current || !cardRef.current) return;
     const rect = cardRef.current.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width; // 0 to 1
-    const y = (e.clientY - rect.top) / rect.height; // 0 to 1
-
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
     target.current.rx = (0.5 - y) * (maxTilt * 2);
     target.current.ry = (x - 0.5) * (maxTilt * 2);
     target.current.gx = x * 100;
     target.current.gy = y * 100;
-
-    if (!rafId.current) {
-      rafId.current = requestAnimationFrame(animate);
-    }
+    start();
   };
 
   const handleMouseEnter = () => {
-    if (prefersReducedMotion) return;
-    setIsHovered(true);
-    if (!rafId.current) {
-      rafId.current = requestAnimationFrame(animate);
-    }
+    if (reducedRef.current) return;
+    hoveredRef.current = true;
+    target.current.s = scale;
+    start();
   };
 
   const handleMouseLeave = () => {
-    setIsHovered(false);
-    target.current.rx = 0;
-    target.current.ry = 0;
-    target.current.gx = 50;
-    target.current.gy = 50;
-    if (!rafId.current) {
-      rafId.current = requestAnimationFrame(animate);
-    }
+    hoveredRef.current = false;
+    target.current = { rx: 0, ry: 0, gx: 50, gy: 50, s: 1 };
+    start(); // settles to flat/scale-1/sheen-0, then animate() stops itself
   };
-
-  useEffect(() => {
-    return () => {
-      if (rafId.current) cancelAnimationFrame(rafId.current);
-    };
-  }, []);
 
   return (
     <div
@@ -116,14 +142,13 @@ export default function Card3D({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onClick={onClick}
-      className={`relative preserve-3d transition-shadow will-change-transform ${className}`}
-      style={{
-        transformStyle: "preserve-3d",
-      }}
+      className={`relative preserve-3d transition-shadow ${className}`}
+      style={{ transformStyle: "preserve-3d" }}
     >
       {children}
       {glare && !prefersReducedMotion && (
         <div
+          ref={sheenRef}
           className="card-sheen pointer-events-none absolute inset-0 rounded-[inherit] transition-opacity duration-300"
           style={{ opacity: 0 }}
           aria-hidden="true"

@@ -2,7 +2,7 @@
  * PaperVault useChat hook — messages for one chat room + send/delete.
  *
  * LIVE Firestore: subscribes real-time to
- *   chatRooms/{roomId}/messages (orderBy createdAt asc, limit 200).
+ *   chatRooms/{roomId}/messages (latest 200, orderBy createdAt desc + reverse).
  * Sending requires a logged-in user (UI gates on useAuth). Deleting is
  * allowed for the message's own author (Firestore rules enforce it).
  */
@@ -23,6 +23,8 @@ export function useChat(roomId) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [nonce, setNonce] = useState(0);
+  const refetch = useCallback(() => setNonce((n) => n + 1), []);
 
   useEffect(() => {
     if (!roomId) {
@@ -38,6 +40,7 @@ export function useChat(roomId) {
         setLoading(false);
         return;
       }
+      setError(null);
       setMessages(msgs);
       setLoading(false);
     });
@@ -48,7 +51,7 @@ export function useChat(roomId) {
         // ignore
       }
     };
-  }, [roomId]);
+  }, [roomId, nonce]);
 
   const sendMessage = useCallback(
     async (text, user) => {
@@ -74,5 +77,5 @@ export function useChat(roomId) {
     [roomId]
   );
 
-  return { messages, loading, error, sendMessage, deleteMessage };
+  return { messages, loading, error, refetch, sendMessage, deleteMessage };
 }

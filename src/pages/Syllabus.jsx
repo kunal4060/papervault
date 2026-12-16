@@ -21,6 +21,7 @@ import {
 import {
   Button,
   Card,
+  ErrorState,
   MicroLabel,
   Badge,
   Highlight,
@@ -31,7 +32,7 @@ import { IcoDoc, IcoDownload, IcoEye, IcoChevron, IcoArrowLeft, IcoAlert } from 
 function SubjectList({ onOpen }) {
   const [q, setQ] = useState("");
   // Subjects Firestore se (useSubjects hook) — active, code-wise sorted.
-  const { data: rawSubjects, loading } = useSubjects();
+  const { data: rawSubjects, loading, error, refetch } = useSubjects();
   const list = useMemo(() => {
     const query = q.trim().toLowerCase();
     return rawSubjects
@@ -61,13 +62,16 @@ function SubjectList({ onOpen }) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search course code or subject title… e.g. CSE3002"
           aria-label="Search subjects"
-          className="min-h-[44px] w-full rounded-[10px] border border-hairline bg-surface-plus px-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim/80 focus:border-accent focus:outline-none"
+          className="min-h-[44px] w-full rounded-[10px] border border-hairline-bright bg-surface-plus px-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim focus:border-accent focus:outline-none"
         />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-2.5 md:mt-6 lg:grid-cols-2 lg:gap-3 xl:grid-cols-3">
         {loading && (
           <p className="text-sm text-text-dim">Loading subjects…</p>
+        )}
+        {!loading && error && (
+          <ErrorState title="Couldn't load subjects" onRetry={refetch} className="lg:col-span-2" />
         )}
         {!loading &&
           list.map((s) => (
@@ -94,7 +98,7 @@ function SubjectList({ onOpen }) {
               <IcoChevron className="h-4 w-4 -rotate-90 shrink-0 text-text-dim" />
             </button>
           ))}
-        {!loading && list.length === 0 && (
+        {!loading && !error && list.length === 0 && (
           <p className="rounded-[12px] border border-dashed border-hairline px-6 py-10 text-center text-sm text-text-dim lg:col-span-2">
             No matching subjects found. Check course code and try again.
           </p>
@@ -140,7 +144,7 @@ function SyllabusPdfCard({ syllabus, code }) {
         href={syllabus.pdfUrl}
         download
         aria-label="Download syllabus PDF"
-        className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-[#0C0D10] transition-colors hover:bg-[#FFBE4D]"
+        className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-[#0C0D10] transition-colors hover:bg-white"
       >
         <IcoDownload className="h-4 w-4" />
         <span className="hidden sm:inline">Download</span>
@@ -175,7 +179,7 @@ function NoteRow({ note }) {
           href={note.fileUrl}
           download
           aria-label={`Download ${note.title}`}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] bg-accent text-[#0C0D10] transition-colors hover:bg-[#FFBE4D]"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] bg-accent text-[#0C0D10] transition-colors hover:bg-white"
         >
           <IcoDownload className="h-4 w-4" />
         </a>
@@ -280,8 +284,11 @@ function SubjectDetail({ subjectId, onBack }) {
   const [subject, setSubject] = useState(null);
   const [subjectLoading, setSubjectLoading] = useState(true);
   const [resolvedId, setResolvedId] = useState(null);
+  const [subjectError, setSubjectError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setSubjectError(false);
     setSubjectLoading(true);
     setResolvedId(null);
     resolveSubject(subjectId)
@@ -296,16 +303,17 @@ function SubjectDetail({ subjectId, onBack }) {
         if (!cancelled) {
           setSubject(null);
           setResolvedId(null);
+          setSubjectError(true);
           setSubjectLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [subjectId]);
+  }, [subjectId, nonce]);
 
   // Syllabus + notes: useSyllabus hook (Firestore-backed) — resolved doc id se.
-  const { syllabus, notes, loading: sylLoading } = useSyllabus(resolvedId);
+  const { syllabus, notes, loading: sylLoading, error: sylError, refetch: refetchSyllabus } = useSyllabus(resolvedId);
   const [openModule, setOpenModule] = useState(1);
 
   // notes grouped by module (from the hook — firebase-backed)
@@ -341,6 +349,17 @@ function SubjectDetail({ subjectId, onBack }) {
 
   const loading = subjectLoading || sylLoading;
 
+  if (!loading && subjectError) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-10 text-center">
+        <ErrorState title="Couldn't load this subject" onRetry={() => setNonce((n) => n + 1)} />
+        <Button variant="secondary" className="mt-4" onClick={onBack}>
+          Subjects
+        </Button>
+      </div>
+    );
+  }
+
   if (!loading && !subject) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-10 text-center">
@@ -366,7 +385,7 @@ function SubjectDetail({ subjectId, onBack }) {
       </button>
 
       {loading ? (
-        <div className="space-y-3" aria-label="Loading syllabus">
+        <div className="space-y-3" role="status" aria-label="Loading syllabus">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
@@ -374,6 +393,8 @@ function SubjectDetail({ subjectId, onBack }) {
             />
           ))}
         </div>
+      ) : sylError ? (
+        <ErrorState title="Couldn't load syllabus & notes" onRetry={refetchSyllabus} />
       ) : (
         <div className="lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-10 xl:grid-cols-[360px_minmax(0,1fr)]">
           {/* Left — sticky subject identity + syllabus PDF (desktop) */}
@@ -436,6 +457,7 @@ export default function Syllabus({ subjectId }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
+      <main id="main">
       {subjectId ? (
         <SubjectDetail
           subjectId={subjectId}
@@ -446,6 +468,7 @@ export default function Syllabus({ subjectId }) {
       ) : (
         <SubjectList onOpen={openSubject} />
       )}
+      </main>
     </div>
   );
 }

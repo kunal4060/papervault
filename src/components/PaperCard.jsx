@@ -92,16 +92,14 @@ export default function PaperCard({ paper, subjectName }) {
             <span className="coord-marker">
               {paper.subjectCode ?? "DOC"}
             </span>
-            <span className="font-mono text-[10px] text-[#666666]">
+            <span className="font-mono text-[10px] text-text-dim">
               {paper.year}
             </span>
           </div>
 
-          <div
+          <Link
+            to={detailHref}
             onClick={handlePreview}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handlePreview(e)}
             className="mt-3 block min-w-0 cursor-pointer text-left"
             style={{ transform: "translateZ(24px)" }}
           >
@@ -112,7 +110,7 @@ export default function PaperCard({ paper, subjectName }) {
               {subjectName ?? paper.subjectCode}
               {paper.faculty ? ` · ${paper.faculty}` : ""}
             </p>
-          </div>
+          </Link>
 
           {/* Metadata Chips */}
           <div
@@ -155,7 +153,8 @@ export default function PaperCard({ paper, subjectName }) {
             <button
               type="button"
               onClick={handlePreview}
-              className={`metallic-button-secondary inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold tracking-wide transition-all active:scale-95 ${
+              aria-label={`Preview ${paper.fileName}`}
+              className={`metallic-button-secondary inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold tracking-wide transition-all active:scale-95 ${
                 isOpening ? "border-white bg-white text-black" : ""
               }`}
             >
@@ -167,7 +166,8 @@ export default function PaperCard({ paper, subjectName }) {
                 href={paper.fileUrl}
                 download={paper.fileName}
                 onClick={handleDownload}
-                className={`metallic-button inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-black shadow-[0_2px_12px_rgba(255,255,255,0.2)] transition-all active:scale-95 ${
+                aria-label={`Download ${paper.fileName}`}
+                className={`metallic-button inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-black shadow-[0_2px_12px_rgba(255,255,255,0.2)] transition-all active:scale-95 ${
                   isDownloading ? "scale-95 bg-white shadow-[0_0_20px_white]" : ""
                 }`}
               >
@@ -182,7 +182,8 @@ export default function PaperCard({ paper, subjectName }) {
               <button
                 type="button"
                 onClick={handlePreview}
-                className="metallic-button inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-black shadow-[0_2px_12px_rgba(255,255,255,0.2)] transition-all active:scale-95"
+                aria-label={`Inspect ${paper.fileName}`}
+                className="metallic-button inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-black shadow-[0_2px_12px_rgba(255,255,255,0.2)] transition-all active:scale-95"
               >
                 <Icon name="chevR" size={15} />
                 Inspect

@@ -22,6 +22,7 @@ import {
 } from "../../components/atoms.jsx";
 import { getAllSubjects, getSyllabus, saveSyllabus } from "../../firebase/db.js";
 import { uploadSyllabusPDF } from "../../lib/cloudinary.js";
+import { validatePdfFile } from "../../utils/validatePdf.js";
 
 function ModuleEditor({ module, onChange, onRemove }) {
   const topicsText = (module.topics ?? []).join(", ");
@@ -41,18 +42,21 @@ function ModuleEditor({ module, onChange, onRemove }) {
         </button>
       </div>
       <div className="mt-3">
-        <FieldLabel>Title</FieldLabel>
+        <FieldLabel htmlFor={`sm-title-${module.number}`}>Title</FieldLabel>
         <Input
+          id={`sm-title-${module.number}`}
           value={module.title}
           onChange={(e) => onChange({ ...module, title: e.target.value })}
           placeholder="e.g. Stacks & Queues"
+          maxLength={120}
         />
       </div>
       <div className="mt-3">
-        <FieldLabel>
+        <FieldLabel htmlFor={`sm-topics-${module.number}`}>
           Topics <span className="normal-case">(comma separated)</span>
         </FieldLabel>
         <TextArea
+          id={`sm-topics-${module.number}`}
           value={topicsText}
           onChange={(e) =>
             onChange({
@@ -134,10 +138,14 @@ export default function SyllabusManager() {
 
   const save = async () => {
     if (!subjectId) return;
+    if (modules.some((m) => !m.title.trim() || m.title.trim().length > 120)) {
+      setError("Every module needs a title (max 120 characters).");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      await saveSyllabus(subjectId, { modules, pdfUrl });
+      await saveSyllabus(subjectId, { modules: modules.map((m) => ({ ...m, title: m.title.trim() })), pdfUrl });
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
@@ -150,6 +158,8 @@ export default function SyllabusManager() {
   const uploadPdf = async (e) => {
     const f = e.target.files?.[0];
     if (!f || !subject || !subjectId) return;
+    const fileErr = await validatePdfFile(f);
+    if (fileErr) { setError(fileErr); e.target.value = ""; return; }
     setUploading(true);
     setError("");
     try {
@@ -222,7 +232,7 @@ export default function SyllabusManager() {
               )}
             </div>
             <label
-              className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-[10px] border border-hairline px-4 text-sm font-semibold text-text transition-colors hover:border-text-dim hover:bg-surface-plus ${
+              className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-[10px] border border-hairline px-4 text-sm font-semibold text-text transition-colors hover:border-text-dim hover:bg-surface-plus focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-canvas ${
                 uploading ? "pointer-events-none opacity-50" : ""
               }`}
             >

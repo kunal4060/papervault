@@ -7,6 +7,7 @@ import SubjectCard from "../components/SubjectCard.jsx";
 import { useSubjects } from "../hooks/useSubjects.js";
 import { usePapers } from "../hooks/usePapers.js";
 import { resolveSubject } from "../firebase/db.js";
+import { ErrorState } from "../components/atoms.jsx";
 
 /**
  * PaperVault — Papers page (Archive Noir).
@@ -47,7 +48,7 @@ function FilterChip({ active, onClick, children }) {
     <button
       type="button"
       onClick={onClick}
-      className={`group relative inline-flex min-h-[42px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
+      className={`group relative inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
         active
           ? "border-white bg-white text-black shadow-[0_4px_20px_rgba(255,255,255,0.3)] -translate-y-0.5 scale-[1.04]"
           : "border-[#262626] bg-[#111111] text-[#888888] hover:border-[#555555] hover:text-white hover:bg-[#161616]"
@@ -74,7 +75,7 @@ function SubjectGrid() {
   const [query, setQuery] = useState(() => searchParams.get("q") || "");
 
   // Subjects Firestore se (useSubjects hook) — active, code-wise sorted.
-  const { data: rawSubjects, loading } = useSubjects();
+  const { data: rawSubjects, loading, error, refetch } = useSubjects();
   const subjects = useMemo(
     () => rawSubjects.map((s) => ({ ...s, codes: s.codes ?? [] })),
     [rawSubjects]
@@ -116,7 +117,7 @@ function SubjectGrid() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search course code… e.g. CSE3002"
-          className="min-h-[48px] w-full rounded-xl border border-hairline bg-surface pl-11 pr-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim focus:border-accent focus:outline-none"
+          className="min-h-[48px] w-full rounded-xl border border-hairline-bright bg-surface pl-11 pr-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim focus:border-accent focus:outline-none"
           aria-label="Search subject or course code"
         />
       </div>
@@ -124,6 +125,8 @@ function SubjectGrid() {
       <div className="mt-6">
         {loading ? (
           <p className="text-sm text-text-dim">Loading archive subjects…</p>
+        ) : error ? (
+          <ErrorState title="Couldn't load subjects" onRetry={refetch} />
         ) : filtered.length === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
@@ -141,7 +144,7 @@ function SubjectGrid() {
           </div>
         ) : (
           <>
-            <p className="micro mb-3">
+            <p className="micro mb-3" role="status">
               {filtered.length} subject{filtered.length === 1 ? "" : "s"}
             </p>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
@@ -228,14 +231,14 @@ function SubjectAiAnalysis({ papers }) {
             key={exam}
             type="button"
             onClick={() => setExamTab(exam)}
-            className={`inline-flex min-h-[42px] items-center rounded-full border px-4 py-1.5 font-mono text-[12px] font-semibold transition-all ${
+            className={`inline-flex min-h-[44px] items-center rounded-full border px-4 py-1.5 font-mono text-[12px] font-semibold transition-all ${
               examTab === exam
                 ? "border-white bg-white text-canvas shadow-[0_2px_12px_rgba(255,255,255,0.2)]"
                 : "border-hairline bg-surface text-text-dim hover:border-hairline-bright hover:text-white"
             }`}
           >
             {exam}
-            <span className="ml-1.5 opacity-70">{byExam[exam].analyzed}</span>
+            <span className="ml-1.5 font-medium">{byExam[exam].analyzed}</span>
           </button>
         ))}
       </div>
@@ -342,8 +345,11 @@ function SubjectDetail({ subjectId }) {
   const [subject, setSubject] = useState(null);
   const [subjectLoading, setSubjectLoading] = useState(true);
   const [resolvedId, setResolvedId] = useState(null);
+  const [subjectError, setSubjectError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setSubjectError(false);
     setSubjectLoading(true);
     setResolvedId(null);
     resolveSubject(subjectId)
@@ -358,16 +364,17 @@ function SubjectDetail({ subjectId }) {
         if (!cancelled) {
           setSubject(null);
           setResolvedId(null);
+          setSubjectError(true);
           setSubjectLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [subjectId]);
+  }, [subjectId, nonce]);
 
   // Approved papers Firestore se (usePapers hook) — resolved doc id se.
-  const { data: rawPapers, loading: papersLoading } = usePapers(resolvedId);
+  const { data: rawPapers, loading: papersLoading, error: papersError, refetch: refetchPapers } = usePapers(resolvedId);
   const papers = useMemo(
     () => rawPapers.map((p) => ({ ...p, downloads: p.downloads ?? 0 })),
     [rawPapers]
@@ -406,6 +413,16 @@ function SubjectDetail({ subjectId }) {
     return (
       <div className="mx-auto max-w-6xl px-4 pb-16 lg:max-w-7xl xl:max-w-[1400px]">
         <p className="pt-10 text-sm text-text-dim">Loading subject archive…</p>
+      </div>
+    );
+  }
+
+  if (subjectError) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 pb-16 lg:max-w-7xl xl:max-w-[1400px]">
+        <div className="mt-10">
+          <ErrorState title="Couldn't load this subject" onRetry={() => setNonce((n) => n + 1)} />
+        </div>
       </div>
     );
   }
@@ -517,7 +534,9 @@ function SubjectDetail({ subjectId }) {
 
       {/* Papers */}
       <div className="mt-6">
-        {visibleCount === 0 ? (
+        {papersError ? (
+          <ErrorState title="Couldn't load papers" onRetry={refetchPapers} />
+        ) : visibleCount === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
               No papers found
@@ -586,7 +605,7 @@ export default function Papers({ subjectId = null }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-      <main>{subjectId ? <SubjectDetail subjectId={subjectId} /> : <SubjectGrid />}</main>
+      <main id="main">{subjectId ? <SubjectDetail subjectId={subjectId} /> : <SubjectGrid />}</main>
     </div>
   );
 }

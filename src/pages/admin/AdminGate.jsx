@@ -4,20 +4,22 @@
  * 100% original, Direction A "Archive Noir".
  */
 import { useNavigate, useParams } from "react-router-dom";
-import Dashboard from "./Dashboard.jsx";
-import Moderation from "./Moderation.jsx";
-import Subjects from "./Subjects.jsx";
-import SyllabusManager from "./SyllabusManager.jsx";
-import NotesManager from "./NotesManager.jsx";
-import PapersManager from "./PapersManager.jsx";
-import Users from "./Users.jsx";
-import ExamSettings from "./ExamSettings.jsx";
-import BulkImport from "./BulkImport.jsx";
+import { lazy, Suspense } from "react";
+const Dashboard = lazy(() => import("./Dashboard.jsx"));
+const Moderation = lazy(() => import("./Moderation.jsx"));
+const Subjects = lazy(() => import("./Subjects.jsx"));
+const SyllabusManager = lazy(() => import("./SyllabusManager.jsx"));
+const NotesManager = lazy(() => import("./NotesManager.jsx"));
+const PapersManager = lazy(() => import("./PapersManager.jsx"));
+const Users = lazy(() => import("./Users.jsx"));
+const ExamSettings = lazy(() => import("./ExamSettings.jsx"));
+const BulkImport = lazy(() => import("./BulkImport.jsx"));
 import AdminLogin from "./Login.jsx";
 import { useAdminAuth } from "./adminAuth.js";
 import { MicroLabel, Button } from "../../components/atoms.jsx";
 import BrandLogo from "../../components/BrandLogo.jsx";
 import Icon from "../../components/Icon.jsx";
+import NotFound from "../NotFound.jsx";
 
 function Center({ children }) {
   return (
@@ -79,13 +81,24 @@ export default function AdminGate({ sub: subProp }) {
     return null;
   }
 
-  if (sub === "moderation") return <Moderation />;
-  if (sub === "subjects") return <Subjects />;
-  if (sub === "syllabus") return <SyllabusManager />;
-  if (sub === "notes") return <NotesManager />;
-  if (sub === "papers") return <PapersManager />;
-  if (sub === "users") return <Users />;
-  if (sub === "exam") return <ExamSettings />;
-  if (sub === "bulk-import") return <BulkImport />;
-  return <Dashboard />;
+  const KNOWN = ["moderation", "subjects", "syllabus", "notes", "papers", "users", "exam", "bulk-import"];
+  const parts = splat?.split("/").filter(Boolean) ?? [];
+  const rawParts = subProp != null ? (subProp ? [subProp] : []) : parts;
+  if (!(sub === "" && rawParts.length === 0) && (rawParts.length !== 1 || !KNOWN.includes(sub)))
+    return <NotFound />;
+  const Page =
+    sub === "moderation" ? Moderation :
+    sub === "subjects" ? Subjects :
+    sub === "syllabus" ? SyllabusManager :
+    sub === "notes" ? NotesManager :
+    sub === "papers" ? PapersManager :
+    sub === "users" ? Users :
+    sub === "exam" ? ExamSettings :
+    sub === "bulk-import" ? BulkImport :
+    Dashboard;
+  return (
+    <Suspense fallback={<Center><p className="text-sm text-text-dim">Loading…</p></Center>}>
+      <Page />
+    </Suspense>
+  );
 }

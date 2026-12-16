@@ -7,33 +7,35 @@
  * select, slot input with suggestions, optional faculty, drag-drop PDF zone
  * (PDF only, ≤25MB).
  *
- * Submit → animated pipeline (Hash → Metadata → Similarity → AI verdict,
- * §4 flow) via checkDuplicate (src/ai/duplicateCheck.js — hash + metadata
- * only when no Gemini key, honest "manual review" fallback). 3 outcomes:
+ * Submit → animated pipeline (Hash → Metadata → Similarity (local text
+ * compare) → AI verdict (Gemini only if doubtful, AI mode only), §4 flow)
+ * via checkDuplicate (src/ai/duplicateCheck.js). 3 outcomes:
  *   ✅ unique  → PENDING_REVIEW "review me bheja" + My Uploads link
  *   ❌ duplicate → DUPLICATE_EXACT / DUPLICATE_SIMILAR + existing paper link
  *   ⚠️ error   → BACKEND_PLAN §7 error codes + retry
  *
  * Live data: subjects + approved papers from Firestore, PDF upload to
  * Cloudinary (free tier), upload record via createUpload() — status:
- * "ai_approved" (AI mode + Gemini ran + unique), "pending" (manual mode or
- * AI unavailable), "rejected" (AI duplicate detected).
+ * "ai_approved" (AI mode + Gemini ran + unique, still needs admin
+ * confirm), "pending" (manual mode, AI unavailable, or AI not needed);
+ * duplicate ⇒ blocked in UI, no record created.
  * Design: Direction A "Archive Noir" (DESIGN.md v2). 100% original.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
-import { getSubjects, getPapers, createUpload } from "../firebase/db.js";
+import { getSubjects, getPapers, createUpload, getModerationMode } from "../firebase/db.js";
 import { uploadPaperPDF } from "../lib/cloudinary.js"; // Cloudinary (free tier) — was firebase/storage.js
 import { checkDuplicate } from "../ai/duplicateCheck.js";
 import { sha256Hex } from "../utils/fileHash.js";
-import { extractText } from "../utils/pdfText.js";
 import { buildPaperFileName } from "../utils/fileName.js";
+import { pdfFileError, validatePdfFile } from "../utils/validatePdf.js";
 import Icon from "../components/Icon.jsx";
 import Navbar from "../components/Navbar.jsx";
 import {
   Button,
   Card,
+  EXAM_TYPES,
   ExamChips,
   FieldLabel,
   Input,
@@ -44,22 +46,6 @@ import {
 } from "../components/atoms.jsx";
 import { consumeReuploadDraft } from "./reuploadDraft.js";
 
-const MAX_BYTES = 25 * 1024 * 1024; // 25MB (BACKEND_PLAN §7 FILE_TOO_LARGE)
-
-/**
- * Magic-byte sniff: file ke pehle 5 bytes "%PDF-" hone chahiye.
- * Extension/MIME type spoofing se bachne ke liye (client-side first check;
- * asli enforcement Cloudinary preset ke "Allowed formats" se hota hai).
- */
-async function isRealPdf(file) {
-  try {
-    const buf = await file.slice(0, 5).arrayBuffer();
-    const head = String.fromCharCode(...new Uint8Array(buf));
-    return head === "%PDF-";
-  } catch {
-    return false;
-  }
-}
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: CURRENT_YEAR - 2019 }, (_, i) => CURRENT_YEAR - i);
 const SLOT_SUGGESTIONS = ["A1", "B2", "C1", "D2", "E1", "F1", "G1", "G2"];
@@ -67,8 +53,8 @@ const SLOT_SUGGESTIONS = ["A1", "B2", "C1", "D2", "E1", "F1", "G1", "G2"];
 const PIPE_STEPS = [
   { key: "hash", label: "File Hash", desc: "SHA-256 exact bitwise duplicate check" },
   { key: "metadata", label: "Metadata Matching", desc: "Subject, exam type, year & slot verification" },
-  { key: "similarity", label: "Similarity Scan", desc: "Content comparison against existing archive documents" },
-  { key: "verdict", label: "AI Verification", desc: "Intelligent duplicate detection model" },
+  { key: "similarity", label: "Similarity Scan", desc: "Local text comparison against existing archive documents" },
+  { key: "verdict", label: "AI Verification", desc: "Gemini verdict only when similarity is doubtful (AI mode)" },
 ];
 
 /* ------------------------- Subject code combobox ------------------------- */
@@ -121,8 +107,9 @@ function SubjectCombobox({ value, onChange, error, options, loading }) {
         }}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={selected ? `Subject (course code): ${selected.code} ${selected.subject.name}` : "Subject (course code)"}
         className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[10px] border bg-canvas px-3.5 text-sm transition-colors focus:outline-none ${
-          error ? "border-brick/60" : "border-hairline focus:border-accent-dim"
+          error ? "border-brick/60" : "border-hairline-bright focus:border-accent-dim"
         }`}
       >
         {selected ? (
@@ -131,7 +118,7 @@ function SubjectCombobox({ value, onChange, error, options, loading }) {
             <span className="truncate text-text-dim">{selected.subject.name}</span>
           </span>
         ) : (
-          <span className="text-text-dim/70">Search course code or subject…</span>
+          <span className="text-text-dim">Search course code or subject…</span>
         )}
         <Icon name="chevR" size={16} className="rotate-90 text-text-dim" />
       </button>
@@ -209,6 +196,7 @@ function Dropzone({ file, onFile, onClear, error }) {
       {!file ? (
         <button
           type="button"
+          aria-label="Choose PDF file"
           onClick={() => inputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();
@@ -247,7 +235,7 @@ function Dropzone({ file, onFile, onClear, error }) {
             type="button"
             onClick={onClear}
             aria-label="Remove file"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-text-dim hover:bg-surface-plus hover:text-text"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-dim hover:bg-surface-plus hover:text-text"
           >
             <Icon name="close" size={16} />
           </button>
@@ -297,7 +285,9 @@ export default function Upload() {
   const [autoName, setAutoName] = useState("");
   const [aiApproved, setAiApproved] = useState(false); // true when AI ran the check and found it unique
   const [fail, setFail] = useState(null); // { code, message }
-  const cancelled = useRef(false);
+  const runIdRef = useRef(0); // generation; bumped on start AND on cancel
+  const abortRef = useRef(null); // AbortController of the current run
+  const inFlightRef = useRef(false);
 
   // live subjects from Firestore
   const [subjectsList, setSubjectsList] = useState([]);
@@ -334,7 +324,8 @@ export default function Upload() {
   }, []);
 
   useEffect(() => () => {
-    cancelled.current = true;
+    runIdRef.current += 1;
+    abortRef.current?.abort();
   }, []);
 
   const selectedSubject = useMemo(() => {
@@ -358,136 +349,203 @@ export default function Upload() {
       })
     )
       e.code = "Course code not found in archive registry.";
-    if (!examType) e.examType = "Please select an exam type.";
-    if (!year) e.year = "Please select an academic year.";
-    if (!slot.trim()) e.slot = "Please enter examination slot (e.g., F1).";
-    if (!nextFile) {
-      e.file = "Please select a PDF file.";
-    } else {
-      const isPdf =
-        nextFile.type === "application/pdf" ||
-        /\.pdf$/i.test(nextFile.name || "");
-      if (!isPdf) e.file = "INVALID_FILE — Only PDF documents are permitted."; // §7 code
-      else if (nextFile.size > MAX_BYTES)
-        e.file = `FILE_TOO_LARGE — File is ${formatSize(nextFile.size)}, maximum allowed is 25MB.`; // §7 code
-    }
+    if (!EXAM_TYPES.includes(examType)) e.examType = "Please select an exam type.";
+    if (!YEARS.includes(Number(year))) e.year = "Please select an academic year.";
+    const slotClean = slot.trim().toUpperCase();
+    if (!/^[A-Z]{1,3}\d{1,2}(\+[A-Z]{1,3}\d{1,2})?$/.test(slotClean) || slotClean.length > 8)
+      e.slot = "Enter a valid slot (e.g., F1 or A1+TA1).";
+    if (faculty.trim().length > 80) e.faculty = "Faculty name is too long (max 80 characters).";
+    const fileErr = pdfFileError(nextFile);
+    if (fileErr) e.file = fileErr;
     setErrors(e);
     return Object.keys(e).length === 0;
   }
 
   function handleFile(f) {
+    const err = pdfFileError(f);
+    if (err) {
+      setFile(null);
+      setErrors((p) => ({ ...p, file: err }));
+      return;
+    }
     setFile(f);
     setErrors((p) => ({ ...p, file: undefined }));
   }
 
   /* -------------------------------- pipeline ------------------------------- */
   async function runCheck() {
+    if (inFlightRef.current) return; // double-submit guard (synchronous)
     if (!validate()) return;
     if (!selectedSubject) return; // validate() already flagged it
-    // Magic-byte sniff: verify %PDF- header to prevent spoofing
-    if (!(await isRealPdf(file))) {
-      setErrors((p) => ({ ...p, file: "INVALID_FILE — File does not appear to be a valid PDF document." }));
-      return;
+    inFlightRef.current = true;
+    const runId = ++runIdRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const isCurrent = () =>
+      runId === runIdRef.current && !controller.signal.aborted;
+    try {
+      // Full PDF check (type/size + magic bytes) — covers any path that
+      // bypassed handleFile, e.g. a re-upload draft.
+      const fileErr = await validatePdfFile(file);
+      if (fileErr) {
+        if (!isCurrent()) return;
+        setErrors((p) => ({ ...p, file: fileErr }));
+        return;
+      }
+      if (!isCurrent()) return;
+      setPhase("checking");
+      setStep(-1);
+      setVerdict(null);
+      setFail(null);
+
+      try {
+        // Step 0 — Hash (§4 step 2: SHA-256, free, instant)
+        setStep(0);
+        await sleep(450);
+        const fileHash = await sha256Hex(file);
+        if (!isCurrent()) return;
+
+        // Step 1 — Metadata (§4 step 3: text sample)
+        setStep(1);
+        await sleep(450);
+        const { extractText } = await import("../utils/pdfText.js")
+          .catch(() => ({ extractText: async () => "" })); // chunk fail = no text, same as extraction fail
+        if (!isCurrent()) return;
+        const textSample = await extractText(file, 2000);
+        if (!isCurrent()) return;
+
+        // Step 2 — Similarity (local text compare; simulated beat)
+        setStep(2);
+        await sleep(450);
+        if (!isCurrent()) return;
+
+        // Step 3 — AI verdict (checkDuplicate: hash → metadata/name →
+        // local similarity → Gemini only if doubtful and AI mode on)
+        setStep(3);
+        const approved = await getPapers(selectedSubject.id);
+        if (!isCurrent()) return;
+        const existingPapers = approved.map((p) => ({
+          id: p.id,
+          fileHash: p.fileHash,
+          fileName: p.fileName,
+          textSample: p.textSample,
+          subjectId: p.subjectId,
+          examType: p.examType,
+          year: p.year,
+          slot: p.slot,
+          title: p.title || `${p.subjectCode || ""} ${p.examType} ${p.year} (${p.slot})`,
+        }));
+
+        const slotClean = slot.trim().toUpperCase();
+        const name = buildPaperFileName(code, examType, year, slotClean);
+
+        // Moderation mode is read fresh at submit; anything but explicit
+        // "ai" (missing doc / read error / manual) fails closed to manual.
+        const { mode: moderationMode } = await getModerationMode();
+        if (!isCurrent()) return;
+        const aiEnabled = moderationMode === "ai";
+
+        const res = await checkDuplicate({
+          fileHash,
+          fileName: name,
+          subjectId: selectedSubject.id,
+          examType,
+          year: Number(year),
+          slot: slotClean,
+          textSample,
+          aiEnabled,
+          signal: controller.signal,
+          existingPapers,
+        });
+        if (!isCurrent()) return;
+
+        setVerdict(res);
+        // AI-approved only when admin enabled AI mode AND AI actually ran
+        // and cleared it. This one boolean drives UI + stored status/flag.
+        const isAiApproved = aiEnabled && res.aiChecked === true && !res.isDuplicate;
+        setAiApproved(isAiApproved);
+        setAutoName(name);
+
+        if (res.isDuplicate) {
+          setPhase("duplicate");
+        } else {
+          // Unique → upload PDF to Cloudinary, then record for review (§7)
+          try {
+            const { url: fileUrl, path: filePath } = await uploadPaperPDF(file, code, name, {
+              signal: controller.signal,
+            });
+            if (!isCurrent()) return; // ignore late completion; no record
+            await createUpload({
+              userId: user.uid,
+              uploaderName: user.displayName ?? user.email ?? "Student",
+              fileName: name,
+              filePath,
+              subjectId: selectedSubject.id,
+              subjectCode: code,
+              examType,
+              year: Number(year),
+              slot: slotClean,
+              faculty: faculty.trim(),
+              fileHash,
+              fileUrl,
+              fileSize: file.size,
+              textSample,
+              status: isAiApproved ? "ai_approved" : "pending",
+              aiApproved: isAiApproved,
+              moderationMode,
+              aiVerdict: {
+                isDuplicate: res.isDuplicate,
+                reason: res.reason,
+                aiChecked: res.aiChecked === true,
+              },
+            });
+            if (!isCurrent()) return; // cancelled mid-write: don't hijack UI
+          } catch (upErr) {
+            if (!isCurrent() || upErr?.name === "AbortError") return;
+            console.error("[Upload] storage/createUpload failed:", upErr);
+            setFail({
+              code: "UPLOAD_FAILED",
+              message:
+                "Document is unique, but storage upload failed. Please check your network connection and retry.",
+            });
+            setPhase("error");
+            return;
+          }
+          setPhase("success");
+        }
+      } catch (err) {
+        if (!isCurrent() || err?.name === "AbortError") return;
+        console.error("[Upload] check failed:", err);
+        setFail({
+          code: "CHECK_FAILED",
+          message:
+            "An error occurred during duplicate verification. Please check your connection and retry.",
+        });
+        setPhase("error");
+      }
+    } finally {
+      if (runId === runIdRef.current) {
+        // A stale (cancelled/superseded) run must not clear the live
+        // run's guard.
+        inFlightRef.current = false;
+        abortRef.current = null;
+      }
     }
-    cancelled.current = false;
-    setPhase("checking");
+  }
+
+  function cancelUpload() {
+    runIdRef.current += 1; // stale-ifies the in-flight run forever; a
+    // later resubmit gets a NEW generation and cannot revive it
+    abortRef.current?.abort(); // actually stops the Cloudinary/Gemini fetch
+    abortRef.current = null;
+    inFlightRef.current = false; // safe to resubmit immediately: old run
+    // is generation-stale + aborted + deduped by createUpload
+    setPhase("form");
     setStep(-1);
     setVerdict(null);
     setFail(null);
-
-    try {
-      // Step 0 — Hash (§4 step 2: SHA-256, free, instant)
-      setStep(0);
-      await sleep(450);
-      const fileHash = await sha256Hex(file);
-
-      // Step 1 — Metadata (§4 step 3: text sample)
-      setStep(1);
-      await sleep(450);
-      const textSample = await extractText(file, 2000);
-
-      // Step 2 — Similarity (embedding compare; simulated beat)
-      setStep(2);
-      await sleep(450);
-
-      // Step 3 — AI verdict (checkDuplicate: hash → metadata → embedding → Gemini)
-      setStep(3);
-      const approved = await getPapers(selectedSubject.id);
-      const existingPapers = approved.map((p) => ({
-        id: p.id,
-        fileHash: p.fileHash,
-        subjectId: p.subjectId,
-        examType: p.examType,
-        year: p.year,
-        slot: p.slot,
-        title: p.title || `${p.subjectCode || ""} ${p.examType} ${p.year} (${p.slot})`,
-      }));
-
-      const res = await checkDuplicate({
-        fileHash,
-        subjectId: selectedSubject.id,
-        examType,
-        year: Number(year),
-        slot: slot.trim().toUpperCase(),
-        textSample,
-        existingPapers,
-      });
-      if (cancelled.current) return;
-
-      setVerdict(res);
-      // AI actually ran the duplicate verdict and found it unique → show the
-      // AI-approved success variant. Otherwise it's a plain unique result.
-      setAiApproved(res.aiChecked === true && !res.isDuplicate);
-      const slotClean = slot.trim().toUpperCase();
-      const name = buildPaperFileName(code, examType, year, slotClean);
-      setAutoName(name);
-
-      if (res.isDuplicate) {
-        setPhase("duplicate");
-      } else {
-        // Unique → upload PDF to Storage, then record as pending review (§7)
-        try {
-          const { url: fileUrl } = await uploadPaperPDF(file, code, name);
-          if (cancelled.current) return;
-          await createUpload({
-            userId: user.uid,
-            uploaderName: user.displayName ?? user.email ?? "Student",
-            fileName: name,
-            subjectId: selectedSubject.id,
-            subjectCode: code,
-            examType,
-            year: Number(year),
-            slot: slotClean,
-            faculty: faculty.trim(),
-            fileHash,
-            fileUrl,
-            fileSize: file.size,
-            textSample,
-            aiVerdict: { isDuplicate: res.isDuplicate, reason: res.reason },
-          });
-        } catch (upErr) {
-          if (cancelled.current) return;
-          console.error("[Upload] storage/createUpload failed:", upErr);
-          setFail({
-            code: "UPLOAD_FAILED",
-            message:
-              "Document is unique, but storage upload failed. Please check your network connection and retry.",
-          });
-          setPhase("error");
-          return;
-        }
-        setPhase("success");
-      }
-    } catch (err) {
-      if (cancelled.current) return;
-      console.error("[Upload] check failed:", err);
-      setFail({
-        code: "CHECK_FAILED",
-        message:
-          "An error occurred during duplicate verification. Please check your connection and retry.",
-      });
-      setPhase("error");
-    }
+    setAiApproved(false);
+    setAutoName("");
   }
 
   function resetForm() {
@@ -538,7 +596,7 @@ export default function Upload() {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-    <div className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
+    <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
       {/* header */}
       <div className="mb-6 lg:mb-8">
         <p className="micro mb-2">Contribute</p>
@@ -583,8 +641,9 @@ export default function Upload() {
           </FieldLabel>
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            <FieldLabel label="Year" error={errors.year}>
+            <FieldLabel label="Year" htmlFor="upload-year" error={errors.year}>
               <Select
+                id="upload-year"
                 value={year}
                 onChange={(e) => { setYear(e.target.value); setErrors((p) => ({ ...p, year: undefined })); }}
               >
@@ -594,8 +653,9 @@ export default function Upload() {
                 ))}
               </Select>
             </FieldLabel>
-            <FieldLabel label="Slot" hint="e.g. F1, B2 — as indicated on schedule" error={errors.slot}>
+            <FieldLabel label="Slot" htmlFor="upload-slot" hint="e.g. F1, B2 — as indicated on schedule" error={errors.slot}>
               <Input
+                id="upload-slot"
                 list="slot-suggestions"
                 value={slot}
                 onChange={(e) => { setSlot(e.target.value); setErrors((p) => ({ ...p, slot: undefined })); }}
@@ -611,17 +671,18 @@ export default function Upload() {
             </FieldLabel>
           </div>
 
-          <FieldLabel label="Faculty (optional)">
+          <FieldLabel label="Faculty (optional)" htmlFor="upload-faculty" error={errors.faculty}>
             <Input
+              id="upload-faculty"
               value={faculty}
-              onChange={(e) => setFaculty(e.target.value)}
+              onChange={(e) => { setFaculty(e.target.value); setErrors((p) => ({ ...p, faculty: undefined })); }}
               placeholder="e.g. Dr. Rajesh Kumar"
               maxLength={80}
             />
           </FieldLabel>
 
           <div>
-            <label className="micro mb-2 block">PDF file</label>
+            <span className="micro mb-2 block" aria-hidden="true">PDF file</span>
             <Dropzone file={file} onFile={handleFile} onClear={() => setFile(null)} error={errors.file} />
           </div>
 
@@ -657,7 +718,7 @@ export default function Upload() {
             <p className="text-xs leading-relaxed text-text-dim">
               Upload clear, high-resolution scans for rapid indexing and text extraction.
               Canonical filename format:{" "}
-              <span className="font-mono text-text-dim/80">CSE3002-CAT2-2025-F1.pdf</span>
+              <span className="font-mono text-text-dim">CSE3002-CAT2-2025-F1.pdf</span>
             </p>
           </Card>
         </aside>
@@ -677,7 +738,7 @@ export default function Upload() {
             </p>
           </div>
           <ProgressSteps steps={PIPE_STEPS} current={step} state="running" />
-          <Button variant="secondary" className="mt-4 w-full" onClick={() => { cancelled.current = true; setPhase("form"); setStep(-1); }}>
+          <Button variant="secondary" className="mt-4 w-full" onClick={cancelUpload}>
             Cancel
           </Button>
         </Card>
@@ -696,7 +757,7 @@ export default function Upload() {
             {aiApproved
               ? "Automated verification confirmed uniqueness and auto-approved this document. A moderator will finalize publishing."
               : "Your document is queued for moderator verification and will be published once approved."}
-            <span className="mt-2 block font-mono text-xs text-text-dim/80">status: {aiApproved ? "AI_APPROVED" : "PENDING_REVIEW"}</span>
+            <span className="mt-2 block font-mono text-xs text-text-dim">status: {aiApproved ? "AI_APPROVED" : "PENDING_REVIEW"}</span>
           </p>
           <div className="mt-5 rounded-[10px] border border-hairline bg-canvas px-4 py-3">
             <p className="micro mb-1">Canonical Filename</p>
@@ -724,7 +785,7 @@ export default function Upload() {
             Duplicate Detected
           </h2>
           <p className="mt-2 text-sm text-text-dim">{verdict.reason}</p>
-          <p className="mt-1 font-mono text-xs text-text-dim/80">
+          <p className="mt-1 font-mono text-xs text-text-dim">
             code: {errorCodeOf(verdict)}
           </p>
           {verdict.duplicateOf && (
@@ -765,7 +826,7 @@ export default function Upload() {
             Upload Encountered an Issue
           </h2>
           <p className="mt-2 text-sm text-text-dim">{fail.message}</p>
-          <p className="mt-1 font-mono text-xs text-text-dim/80">code: {fail.code}</p>
+          <p className="mt-1 font-mono text-xs text-text-dim">code: {fail.code}</p>
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
             <Button className="flex-1" onClick={runCheck}>
               Retry Verification
@@ -776,7 +837,7 @@ export default function Upload() {
           </div>
         </Card>
       )}
-    </div>
+    </main>
     </div>
   );
 }

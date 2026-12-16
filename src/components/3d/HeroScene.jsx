@@ -375,7 +375,7 @@ export default function HeroScene() {
       (entries) => {
         entries.forEach((entry) => {
           isVisible = entry.isIntersecting;
-          if (isVisible && !animId) {
+          if (isVisible && !animId && !prefersReducedMotion) {
             lastTime = performance.now();
             animId = requestAnimationFrame(renderLoop);
           }
@@ -426,6 +426,10 @@ export default function HeroScene() {
       }
 
       renderer.render(scene, camera);
+      if (prefersReducedMotion) {
+        animId = null; // one static frame; observer restart is guarded below
+        return;
+      }
       animId = requestAnimationFrame(renderLoop);
     };
 

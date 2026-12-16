@@ -14,6 +14,7 @@ import { Link } from "react-router-dom";
 import Icon from "../components/Icon.jsx";
 import Navbar from "../components/Navbar.jsx";
 import { useAuth } from "../hooks/useAuth.js";
+import { ErrorState } from "../components/atoms.jsx";
 import {
   getRequests,
   createRequest,
@@ -100,7 +101,7 @@ function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin })
         {fulfilled ? (
           <Link
             to="/papers"
-            className="metallic-button-secondary inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-all hover:text-moss"
+            className="metallic-button-secondary inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-all hover:text-moss"
           >
             <Icon name="file" size={15} />
             View paper
@@ -109,7 +110,7 @@ function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin })
           <button
             onClick={() => (canUpvote ? onUpvote(req.id) : onLogin())}
             disabled={hasUpvoted}
-            className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-bold transition-all ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-bold transition-all ${
               hasUpvoted
                 ? "border border-hairline-bright bg-surface-plus text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                 : "metallic-button text-canvas shadow-[0_2px_12px_rgba(255,255,255,0.2)]"
@@ -129,6 +130,8 @@ export default function Requests() {
   const [requests, setRequests] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   const [upvoted, setUpvoted] = useState(() => new Set());
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState("");
@@ -143,6 +146,8 @@ export default function Requests() {
   // load requests + subjects
   useEffect(() => {
     let cancelled = false;
+    setLoadError(false);
+    setLoading(true);
     (async () => {
       try {
         const [rows, subs] = await Promise.all([getRequests(), getSubjects()]);
@@ -166,6 +171,7 @@ export default function Requests() {
         }
       } catch (err) {
         console.error("[Requests] load failed:", err);
+        if (!cancelled) setLoadError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -174,7 +180,7 @@ export default function Requests() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [nonce]);
 
   const subjectMap = useMemo(
     () => new Map(subjects.map((s) => [s.id, s])),
@@ -233,7 +239,7 @@ export default function Requests() {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-    <div className="mx-auto max-w-4xl px-4 pb-16 pt-6 lg:max-w-7xl lg:pt-10 xl:max-w-[1400px]">
+    <main id="main" className="mx-auto max-w-4xl px-4 pb-16 pt-6 lg:max-w-7xl lg:pt-10 xl:max-w-[1400px]">
       {/* header */}
       <p className="micro">Request board</p>
       <div className="mt-1 flex flex-col items-start justify-between gap-3 sm:flex-row">
@@ -242,7 +248,7 @@ export default function Requests() {
         </h1>
         <button
           onClick={() => (user ? setShowForm((v) => !v) : signIn())}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-canvas shadow-[0_4px_20px_-4px_rgba(255,178,36,0.5)] transition-all duration-200 hover:-translate-y-px hover:bg-[#FFBE4D] lg:px-5"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-canvas shadow-[0_4px_20px_-4px_rgba(255,178,36,0.5)] transition-all duration-200 hover:-translate-y-px hover:bg-white lg:px-5"
         >
           <Icon name={showForm ? "close" : "upload"} size={15} />
           {showForm ? "Close" : "Request a paper"}
@@ -269,7 +275,7 @@ export default function Requests() {
             id="req-subject"
             value={formSubject}
             onChange={(e) => setFormSubject(e.target.value)}
-            className="min-h-[44px] w-full rounded-lg border border-hairline bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
+            className="min-h-[44px] w-full rounded-lg border border-hairline-bright bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
           >
             <option value="">Select…</option>
             {activeSubjects.map((s) => (
@@ -288,7 +294,7 @@ export default function Requests() {
             id="req-year"
             value={formYear}
             onChange={(e) => setFormYear(Number(e.target.value))}
-            className="min-h-[44px] w-full rounded-lg border border-hairline bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
+            className="min-h-[44px] w-full rounded-lg border border-hairline-bright bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
           >
             {YEARS.map((y) => (
               <option key={y} value={y}>
@@ -324,7 +330,7 @@ export default function Requests() {
           <button
             type="submit"
             disabled={!formSubject}
-            className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-canvas transition-all duration-200 hover:-translate-y-px hover:bg-[#FFBE4D] disabled:opacity-40 sm:w-auto sm:px-6 lg:mt-5"
+            className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-canvas transition-all duration-200 hover:-translate-y-px hover:bg-white disabled:opacity-40 sm:w-auto sm:px-6 lg:mt-5"
           >
             <Icon name="send" size={15} />
             Submit request
@@ -361,6 +367,8 @@ export default function Requests() {
           <div className="py-16 text-center">
             <span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-hairline border-t-accent" />
           </div>
+        ) : loadError ? (
+          <ErrorState title="Couldn't load requests" onRetry={() => setNonce((n) => n + 1)} />
         ) : requests.length === 0 ? (
           <div className="mx-auto max-w-md rounded-xl border border-hairline bg-surface p-10 text-center lg:p-12">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-hairline bg-canvas text-text-dim">
@@ -389,7 +397,7 @@ export default function Requests() {
           </div>
         )}
       </div>
-    </div>
+    </main>
     </div>
   );
 }

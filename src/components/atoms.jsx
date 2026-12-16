@@ -3,6 +3,7 @@
  * 100% original. Mobile-first primitives: buttons, cards, chips,
  * inputs, badges, labels. Inline SVG only — no emoji.
  */
+import { cloneElement, isValidElement, useId } from "react";
 import Icon from "./Icon.jsx";
 
 // ---------- shared ----------
@@ -47,26 +48,8 @@ export function Card({ className = "", children, ...props }) {
   );
 }
 
-// ---------- Chip (filter pills) ----------
-export function Chip({ active = false, className = "", children, ...props }) {
-  return (
-    <button
-      type="button"
-      className={`${minTouch} inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors ${focusRing} ${
-        active
-          ? "border-accent text-accent bg-accent/10"
-          : "border-hairline text-text-dim hover:text-text hover:border-text-dim"
-      } ${className}`}
-      aria-pressed={active}
-      {...props}
-    >
-      {children}
-    </button>
-  );
-}
-
 // ---------- Form atoms ----------
-const inputBase = `w-full ${minTouch} rounded-[10px] bg-surface-plus border border-hairline text-text placeholder:text-text-dim/80 px-4 text-sm transition-colors hover:border-text-dim/50 focus:border-accent ${focusRing}`;
+const inputBase = `w-full ${minTouch} rounded-[10px] bg-surface-plus border border-hairline-bright text-text placeholder:text-text-dim px-4 text-sm transition-colors hover:border-text-dim/50 focus:border-accent ${focusRing}`;
 
 export function Input({ className = "", ...props }) {
   return <input className={`${inputBase} ${className}`} {...props} />;
@@ -108,7 +91,20 @@ export function Select({ className = "", children, ...props }) {
 //   1) <FieldLabel>Label text</FieldLabel>              — children is the label (admin pages)
 //   2) <FieldLabel label="..." hint="..." error="...">  — children is the field (Upload page)
 export function FieldLabel({ htmlFor, label, hint, error, children, className = "" }) {
+  const uid = useId().replace(/:/g, "");
   if (label !== undefined) {
+    const base = htmlFor ?? `field-${uid}`;
+    const hintId = hint && !error ? `${base}-hint` : undefined;
+    const errorId = error ? `${base}-error` : undefined;
+    const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
+    const field = isValidElement(children)
+      ? cloneElement(children, {
+          "aria-describedby": [children.props["aria-describedby"], describedBy]
+            .filter(Boolean)
+            .join(" ") || undefined,
+          "aria-invalid": error ? true : children.props["aria-invalid"],
+        })
+      : children;
     return (
       <div className={className}>
         <label
@@ -117,12 +113,12 @@ export function FieldLabel({ htmlFor, label, hint, error, children, className = 
         >
           {label}
         </label>
-        {children}
+        {field}
         {hint && !error && (
-          <p className="mt-1 text-xs leading-relaxed text-text-dim">{hint}</p>
+          <p id={hintId} className="mt-1 text-xs leading-relaxed text-text-dim">{hint}</p>
         )}
         {error && (
-          <p className="mt-1 text-xs font-medium text-brick" role="alert">
+          <p id={errorId} className="mt-1 text-xs font-medium text-brick" role="alert">
             {error}
           </p>
         )}
@@ -230,7 +226,7 @@ export function Highlight({ children, className = "", soft = false, ...props }) 
 
 /* ---- Consolidated from ui-fallback.jsx (Worker B) ---- */
 
-const EXAM_TYPES = ["CAT-1", "CAT-2", "FAT", "Lab FAT"];
+export const EXAM_TYPES = ["CAT-1", "CAT-2", "FAT", "Lab FAT"];
 const CHIP_BASE = `${minTouch} inline-flex items-center justify-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors ${focusRing}`;
 
 export function ExamChips({ value, onChange }) {
@@ -277,7 +273,7 @@ export function ProgressSteps({ steps, current, state }) {
                 ? "border-accent-dim bg-accent/5"
                 : done
                   ? "border-hairline"
-                  : "border-hairline opacity-50"
+                  : "border-hairline"
             }`}
           >
             <span
@@ -364,19 +360,22 @@ export function OutcomeIcon({ tone = "success", children }) {
   );
 }
 
-export function Field({ label, hint, error, children }) {
+// ---------- Error state (fetch failed ≠ empty) ----------
+export function ErrorState({ title = "Couldn't load this", message, onRetry, className = "" }) {
   return (
-    <div>
-      <label className="micro mb-2 block">{label}</label>
-      {children}
-      {hint && !error && (
-        <p className="mt-1.5 text-xs text-text-dim">{hint}</p>
-      )}
-      {error && (
-        <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-brick">
-          <Icon name="close" size={12} />
-          {error}
-        </p>
+    <div role="alert" className={`rounded-xl border border-brick/40 bg-brick/10 p-8 text-center ${className}`}>
+      <p className="font-display text-lg font-bold text-text">{title}</p>
+      <p className="mt-1 text-sm text-text-dim">
+        {message ?? "Something went wrong while loading. Check your connection and try again."}
+      </p>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-4 inline-flex min-h-[44px] items-center rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas"
+        >
+          Retry
+        </button>
       )}
     </div>
   );

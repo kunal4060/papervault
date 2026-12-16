@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
 import Card3D from "./3d/Card3D.jsx";
 
@@ -55,15 +55,9 @@ export default function SubjectCard({ subject }) {
         aria-hidden="true"
       />
 
-      <div
+      <Link
+        to={`/papers/${subject.id}`}
         onClick={handleClick}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            handleClick(e);
-          }
-        }}
         className={`metallic-card group relative flex h-full cursor-pointer flex-col justify-between rounded-2xl p-4 select-none preserve-3d sm:p-5 transition-all duration-200 ${
           isActivating
             ? "scale-[0.96] border-white/40 shadow-[0_0_35px_rgba(255,255,255,0.22)]"
@@ -89,7 +83,7 @@ export default function SubjectCard({ subject }) {
           >
             <div className="flex items-center gap-2">
               <span className="coord-marker">{subject.code ?? "SUBJ"}</span>
-              <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#666666] sm:inline-block">
+              <span className="hidden font-mono text-[9px] uppercase tracking-wider text-text-dim sm:inline-block">
                 // ARCHIVE
               </span>
             </div>
@@ -148,7 +142,7 @@ export default function SubjectCard({ subject }) {
             <Icon name="chevR" size={14} />
           </span>
         </div>
-      </div>
+      </Link>
     </Card3D>
   );
 }

@@ -3,7 +3,7 @@
  * // TODO: firebase — getSyllabus() / getNotes() in firebase/db.js have the
  * real queries; this hook just consumes them.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getSyllabus, getNotes } from "../firebase/db.js";
 
 /**
@@ -15,6 +15,8 @@ export function useSyllabus(subjectId) {
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [nonce, setNonce] = useState(0);
+  const refetch = useCallback(() => setNonce((n) => n + 1), []);
 
   useEffect(() => {
     if (!subjectId) {
@@ -43,7 +45,7 @@ export function useSyllabus(subjectId) {
     return () => {
       cancelled = true;
     };
-  }, [subjectId]);
+  }, [subjectId, nonce]);
 
-  return { syllabus, notes, loading, error };
+  return { syllabus, notes, loading, error, refetch };
 }

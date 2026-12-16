@@ -2,7 +2,7 @@
  * PaperVault usePapers hook — papers for one subject (+ optional filters).
  * // TODO: firebase — firebase/db.js getPapers() already has the real query.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getPapers } from "../firebase/db.js";
 
 /**
@@ -15,6 +15,8 @@ export function usePapers(subjectId, filters = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const filterKey = JSON.stringify(filters);
+  const [nonce, setNonce] = useState(0);
+  const refetch = useCallback(() => setNonce((n) => n + 1), []);
 
   useEffect(() => {
     if (!subjectId) {
@@ -42,7 +44,7 @@ export function usePapers(subjectId, filters = {}) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subjectId, filterKey]);
+  }, [subjectId, filterKey, nonce]);
 
-  return { data, loading, error };
+  return { data, loading, error, refetch };
 }

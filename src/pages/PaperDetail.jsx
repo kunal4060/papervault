@@ -12,6 +12,7 @@ import {
   submitReport,
 } from "../firebase/db.js";
 import { useAuth } from "../hooks/useAuth.js";
+import { ErrorState } from "../components/atoms.jsx";
 import { formatDate } from "../utils/format.js";
 import { callGemini, GEMINI_CONNECTED } from "../ai/gemini.js";
 
@@ -213,21 +214,59 @@ function AiAnalysisPanel({ analysis }) {
 /* Shows when no pre-computed aiAnalysis exists.                        */
 /* ------------------------------------------------------------------ */
 
+const AI_SUMMARY_SESSION_CAP = 5;
+const AI_SUMMARY_COUNT_KEY = "papervault:ai-summary-count";
+
+function aiSummaryCacheKey(paper) {
+  return `papervault:ai-summary:${paper?.id ?? ""}`;
+}
+function aiSummaryVersion(paper) {
+  return String(
+    paper?.fileHash ?? paper?.updatedAt?.seconds ?? paper?.createdAt?.seconds ?? ""
+  );
+}
+function readCachedSummary(paper) {
+  try {
+    const raw = localStorage.getItem(aiSummaryCacheKey(paper));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.version === aiSummaryVersion(paper) && parsed?.summary
+      ? parsed.summary
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function AiSummaryGenerator({ paper }) {
-  const [summary, setSummary] = useState(null);
+  const { user, signIn } = useAuth();
+  const [summary, setSummary] = useState(() => readCachedSummary(paper));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Don't show if pre-computed analysis exists
+  // Don't show if pre-computed analysis exists, or AI isn't configured.
   if (paper?.aiAnalysis?.topics?.length) return null;
+  if (!GEMINI_CONNECTED) return null;
 
   async function generate() {
+    if (!user || summary) return;
+    // Soft per-session cap: summary generation burns shared Gemini quota.
+    let used = 0;
+    try {
+      used = Number(sessionStorage.getItem(AI_SUMMARY_COUNT_KEY)) || 0;
+    } catch { /* storage unavailable — cap is best-effort */ }
+    if (used >= AI_SUMMARY_SESSION_CAP) {
+      setError(
+        `AI summary limit reached for this session (${AI_SUMMARY_SESSION_CAP}). Please try again later.`
+      );
+      return;
+    }
+    try {
+      sessionStorage.setItem(AI_SUMMARY_COUNT_KEY, String(used + 1));
+    } catch { /* best-effort */ }
     setLoading(true);
     setError(null);
     try {
-      if (!GEMINI_CONNECTED) {
-        throw new Error("AI service is currently unavailable. Please try again shortly.");
-      }
       const prompt = `You are a helpful study assistant for VIT-AP students. Write a short, practical exam-prep summary in professional English for this question paper:
 
 Subject: ${paper.subjectName || paper.subjectId || "Unknown"}
@@ -237,9 +276,19 @@ Year: ${paper.year || "N/A"}
 Slot: ${paper.slot || "N/A"}
 
 Keep it concise (4-6 lines): what kind of paper this is, how to prepare for it, and one practical tip. Do NOT invent specific questions or topics — keep it general and honest. Respond in plain text, no JSON.`;
-      const { text } = await callGemini(prompt, { jsonMode: false });
+      const { text } = await callGemini(prompt, {
+        jsonMode: false,
+        maxOutputTokens: 512,
+      });
       if (!text?.trim()) throw new Error("No analysis generated. Please try again.");
-      setSummary(text.trim());
+      const clean = text.trim();
+      setSummary(clean);
+      try {
+        localStorage.setItem(
+          aiSummaryCacheKey(paper),
+          JSON.stringify({ version: aiSummaryVersion(paper), summary: clean })
+        );
+      } catch { /* cache is best-effort */ }
     } catch (e) {
       setError(e.message || "Failed to generate summary.");
     } finally {
@@ -257,7 +306,22 @@ Keep it concise (4-6 lines): what kind of paper this is, how to prepare for it, 
         Paper <span className="hl-soft">Executive Summary</span>
       </h2>
 
-      {!summary && !loading && (
+      {!summary && !loading && !user && (
+        <div className="mt-4">
+          <p className="text-[14px] text-text-dim">
+            Sign in to generate an AI summary of this paper.
+          </p>
+          <button
+            onClick={signIn}
+            className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-[14px] font-semibold text-black transition hover:brightness-110"
+          >
+            <Icon name="spark" size={16} />
+            Sign in to generate
+          </button>
+        </div>
+      )}
+
+      {!summary && !loading && user && (
         <div className="mt-4">
           <p className="text-[14px] text-text-dim">
             Generate an AI summary of this paper to accelerate your exam preparation.
@@ -282,12 +346,14 @@ Keep it concise (4-6 lines): what kind of paper this is, how to prepare for it, 
       {error && (
         <div className="mt-4 rounded-lg border border-brick/40 bg-brick/10 px-4 py-3">
           <p className="text-[14px] text-brick">{error}</p>
-          <button
-            onClick={generate}
-            className="mt-2 text-[13px] font-semibold text-accent hover:underline"
-          >
-            Retry
-          </button>
+          {user && !summary && (
+            <button
+              onClick={generate}
+              className="mt-2 text-[13px] font-semibold text-accent hover:underline"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -406,7 +472,7 @@ function ReportPanel({ paperId, onClose }) {
                 value={r.value}
                 checked={reason === r.value}
                 onChange={() => setReason(r.value)}
-                className="accent-[#FFB224]"
+                className="accent-white"
               />
               {r.label}
             </label>
@@ -416,7 +482,8 @@ function ReportPanel({ paperId, onClose }) {
             onChange={(e) => setDetails(e.target.value)}
             rows={2}
             placeholder="Additional details (optional)…"
-            className="mt-2 min-h-[48px] w-full rounded-[10px] border border-hairline bg-canvas px-4 py-3 text-sm text-text placeholder:text-text-dim focus:border-accent focus:outline-none"
+            aria-label="Additional details (optional)"
+            className="mt-2 min-h-[48px] w-full rounded-[10px] border border-hairline-bright bg-canvas px-4 py-3 text-sm text-text placeholder:text-text-dim focus:border-accent focus:outline-none"
           />
           {state === "error" && (
             <p className="text-[13px] text-brick">
@@ -456,12 +523,15 @@ export default function PaperDetail({ paperId }) {
   // remount hota hai, phir bhi effect paperId pe re-run hota hai.
   const [paper, setPaper] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   const [showReport, setShowReport] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
   const viewerRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
+    setLoadError(false);
     setLoading(true);
     getPaper(paperId)
       .then((p) => {
@@ -473,13 +543,14 @@ export default function PaperDetail({ paperId }) {
       .catch(() => {
         if (!cancelled) {
           setPaper(null);
+          setLoadError(true);
           setLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [paperId]);
+  }, [paperId, nonce]);
 
   // Bookmark state paper load hone ke baad sync karo.
   useEffect(() => {
@@ -567,7 +638,7 @@ export default function PaperDetail({ paperId }) {
 
   const shareHref = paper
     ? `https://wa.me/?text=${encodeURIComponent(
-        `${paper.fileName} — Download from PaperVault:\n${window.location.href}`
+        `${paper.fileName} — Download from PaperVault:\n${window.location.origin}${import.meta.env.BASE_URL}paper/${encodeURIComponent(paper.id)}`
       )}`
     : "#";
 
@@ -577,7 +648,7 @@ export default function PaperDetail({ paperId }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-      <main className="mx-auto max-w-6xl px-4 pb-16 md:pb-24 lg:max-w-7xl xl:max-w-[1400px]">
+      <main id="main" className="mx-auto max-w-6xl px-4 pb-16 md:pb-24 lg:max-w-7xl xl:max-w-[1400px]">
         <div className="pt-6">
           <Link
             to={subject ? `/papers/${subject.id}` : "/papers"}
@@ -590,6 +661,8 @@ export default function PaperDetail({ paperId }) {
 
         {loading ? (
           <p className="pt-10 text-sm text-text-dim">Loading paper details…</p>
+        ) : loadError ? (
+          <div className="mt-4"><ErrorState title="Couldn't load this paper" onRetry={() => setNonce((n) => n + 1)} /></div>
         ) : !paper ? (
           <div className="mt-4 rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">

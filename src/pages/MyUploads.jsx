@@ -19,6 +19,7 @@ import Navbar from "../components/Navbar.jsx";
 import {
   Button,
   Card,
+  ErrorState,
   LoginGate,
   StatusChip,
 } from "../components/atoms.jsx";
@@ -60,6 +61,7 @@ function formatSize(bytes) {
 }
 
 function UploadRow({ upload, subject }) {
+  const navigate = useNavigate();
   const rejected = upload.status === "rejected";
   const approved = upload.status === "approved";
 
@@ -158,6 +160,8 @@ export default function MyUploads() {
   const [uploads, setUploads] = useState([]);
   const [subjectMap, setSubjectMap] = useState(new Map());
   const [listLoading, setListLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     if (!user) {
@@ -165,6 +169,7 @@ export default function MyUploads() {
       return;
     }
     let cancelled = false;
+    setLoadError(false);
     setListLoading(true);
     (async () => {
       try {
@@ -177,6 +182,7 @@ export default function MyUploads() {
         setSubjectMap(new Map(subs.map((s) => [s.id, s])));
       } catch (err) {
         console.error("[MyUploads] load failed:", err);
+        if (!cancelled) setLoadError(true);
       } finally {
         if (!cancelled) setListLoading(false);
       }
@@ -184,7 +190,7 @@ export default function MyUploads() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, nonce]);
 
   if (loading) {
     return (
@@ -206,7 +212,7 @@ export default function MyUploads() {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-    <div className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
+    <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
       <div className="mb-6 flex items-start justify-between gap-4 lg:mb-8">
         <div>
           <p className="micro mb-2">History</p>
@@ -214,7 +220,9 @@ export default function MyUploads() {
             My <span className="hl-soft">Uploads</span>
           </h1>
           <p className="mt-2 text-sm text-text-dim lg:text-[15px]">
-            {uploads.length === 0
+            {loadError
+              ? "Your upload history couldn't be loaded."
+              : uploads.length === 0
               ? "All papers you submit will appear here."
               : `${uploads.length} submission${uploads.length > 1 ? "s" : ""} recorded`}
           </p>
@@ -233,6 +241,8 @@ export default function MyUploads() {
         <div className="py-20 text-center">
           <span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-hairline border-t-accent" />
         </div>
+      ) : loadError ? (
+        <ErrorState title="Couldn't load your uploads" onRetry={() => setNonce((n) => n + 1)} />
       ) : uploads.length === 0 ? (
         <Card className="p-10 text-center lg:mx-auto lg:max-w-md lg:p-12">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-hairline bg-canvas text-text-dim">
@@ -259,7 +269,7 @@ export default function MyUploads() {
           ))}
         </div>
       )}
-    </div>
+    </main>
     </div>
   );
 }

@@ -8,7 +8,6 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyALYbrMfJnIudaBuqIGGkrN5oGhbKtj9_Q",
@@ -40,5 +39,3 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 /** Firestore instance. */
 export const db = getFirestore(app);
-/** Firebase Storage instance. */
-export const storage = getStorage(app);

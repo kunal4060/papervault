@@ -37,7 +37,7 @@ function BrandLogoComponent({
     >
       <img
         src={imageSource}
-        alt="PaperVault Official Brand Emblem"
+        alt={withText ? "" : "PaperVault"}
         width={config.img}
         height={config.img}
         className="h-full w-full object-contain"
@@ -58,7 +58,7 @@ function BrandLogoComponent({
         <span className={`block font-display font-extrabold tracking-tight text-white ${config.text}`}>
           Paper<span className="text-[#888888] transition-colors group-hover:text-[#BDBDBD]">Vault</span>
         </span>
-        <span className={`mt-0.5 block font-mono uppercase tracking-[0.22em] text-[#777777] ${config.sub}`}>
+        <span className={`mt-0.5 block font-mono uppercase tracking-[0.22em] text-text-dim ${config.sub}`}>
           VIT-AP Archive &middot; 2026
         </span>
       </div>

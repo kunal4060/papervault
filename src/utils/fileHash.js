@@ -18,16 +18,3 @@ export async function sha256Hex(file) {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
-
-/**
- * SHA-256 of a plain string (handy for tests / metadata hashing).
- * @param {string} text
- * @returns {Promise<string>} 64-char hex digest
- */
-export async function sha256Text(text) {
-  const buffer = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest("SHA-256", buffer);
-  return [...new Uint8Array(digest)]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
