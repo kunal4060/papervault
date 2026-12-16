@@ -375,7 +375,7 @@ function SubjectDetail({ subjectId, onBack }) {
           ))}
         </div>
       ) : (
-        <div className="lg:grid lg:grid-cols-[320px_1fr] lg:items-start lg:gap-10 xl:grid-cols-[360px_1fr]">
+        <div className="lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-10 xl:grid-cols-[360px_minmax(0,1fr)]">
           {/* Left — sticky subject identity + syllabus PDF (desktop) */}
           <div className="lg:sticky lg:top-24">
             <div className="mb-5 lg:mb-6">
@@ -396,7 +396,7 @@ function SubjectDetail({ subjectId, onBack }) {
           </div>
 
           {/* 2 — modules */}
-          <div className="mt-6 space-y-3 lg:mt-0">
+          <div className="mt-6 min-w-0 space-y-3 lg:mt-0">
             <h2 className="font-display text-lg font-bold md:text-xl">
               Modules <span className="text-text-dim">({modules.length})</span>
             </h2>

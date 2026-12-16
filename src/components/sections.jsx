@@ -153,7 +153,7 @@ export function PaperRow({ paper }) {
         <button
           type="button"
           onClick={handlePreview}
-          className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-all ${
+          className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-all ${
             isOpening
               ? "border-white bg-white text-black scale-105"
               : "border-[#262626] bg-[#111111] text-[#888888] hover:border-[#666666] hover:text-white active:scale-95"
@@ -200,11 +200,11 @@ export function PaperRow({ paper }) {
 export function AiInsightCard({ insight }) {
   return (
     <div className="metallic-card relative overflow-hidden rounded-2xl border-l-2 border-l-white p-5 md:p-6">
-      <div className="flex items-center justify-between border-b border-[#2A2A2A] pb-3">
-        <p className="flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-white">
-          <Icon name="spark" size={14} className="text-white" /> AI SYNTHESIS // PATTERN
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[#2A2A2A] pb-3">
+        <p className="flex min-w-0 items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-white">
+          <Icon name="spark" size={14} className="shrink-0 text-white" /> AI SYNTHESIS // PATTERN
         </p>
-        <span className="coord-marker">NEURAL-MODEL-1.5</span>
+        <span className="coord-marker hidden sm:inline-block">NEURAL-MODEL-1.5</span>
       </div>
       <p className="mt-3.5 text-[14px] leading-relaxed text-[#E8E8E8] md:text-[15px]">
         {insight.tip ?? insight.syllabusCoverage}
@@ -231,12 +231,12 @@ export function ExamCountdown({ countdown }) {
       <FloatingLine length={300} className="top-0 right-0 opacity-15" />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 items-center gap-4">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#555555] bg-[#161616] text-white shadow-[0_0_20px_rgba(255,255,255,0.08)]">
             <Icon name="clock" size={20} />
           </span>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-display text-[17px] font-bold text-white">
                 {countdown.exam}
               </span>
@@ -302,6 +302,7 @@ export function StatStrip({ stats, failed = false }) {
 // --------------------------------------------------------------------------
 export function HowItWorks() {
   const navigate = useNavigate();
+  const [, setActiveStep] = useState(null);
 
   const handleStepClick = (to) => {
     navigate(to);
@@ -609,7 +610,7 @@ export function UploadCta() {
       <InteractiveVaultScene />
 
       {/* Atmospheric Spatial Elements */}
-      <FloatingRing size={480} tiltX={75} tiltY={10} opacity={0.12} className="-top-24 left-1/2 -translate-x-1/2" />
+      <FloatingRing size={480} tiltX={75} tiltY={10} opacity={0.12} className="-top-24 left-1/2" style={{ marginLeft: -240 }} />
       <FloatingFrame width={200} height={120} label="INGESTION // PORTAL" className="bottom-4 left-6 hidden opacity-30 md:block" />
 
       <div className="relative z-10 mx-auto max-w-xl">
@@ -712,9 +713,9 @@ export function Footer() {
         </div>
 
         {/* Bottom Metadata Bar */}
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-[#222222] pt-6 text-xs text-[#666666] sm:flex-row">
-          <p>VIT-AP Student Community Vault &middot; Educational & research use only.</p>
-          <div className="flex items-center gap-3">
+        <div className="mt-12 flex flex-col flex-wrap items-center justify-between gap-4 border-t border-[#222222] pt-6 text-center text-xs text-[#666666] sm:flex-row sm:text-left">
+          <p className="min-w-0">VIT-AP Student Community Vault &middot; Educational & research use only.</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <span className="coord-marker">EST. 2026 // OPEN ARCHIVE PROTOCOL</span>
             <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
           </div>

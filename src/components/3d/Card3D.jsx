@@ -22,7 +22,9 @@ export default function Card3D({
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mq = window.matchMedia(
+      "(prefers-reduced-motion: reduce), (hover: none) and (pointer: coarse)"
+    );
     setPrefersReducedMotion(mq.matches);
     const handler = (e) => setPrefersReducedMotion(e.matches);
     mq.addEventListener("change", handler);

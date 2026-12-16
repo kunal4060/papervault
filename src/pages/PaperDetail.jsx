@@ -651,7 +651,7 @@ export default function PaperDetail({ paperId }) {
               <aside className="mt-5 md:mt-6 lg:order-2 lg:sticky lg:top-24 lg:mt-0">
                 <div className="metallic-card rounded-2xl p-4 md:p-5">
                   <p className="micro mb-3 hidden lg:block">Actions</p>
-                  <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1">
+                  <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
                     <ActionButton onClick={scrollToViewer} label="Preview">
                       <Icon name="eye" size={17} />
                     </ActionButton>
@@ -763,7 +763,7 @@ export default function PaperDetail({ paperId }) {
                   <object
                     data={fileUrl}
                     type="application/pdf"
-                    className="h-[70vh] min-h-[420px] w-full bg-canvas md:h-[78vh]"
+                    className="h-[70dvh] min-h-[320px] w-full bg-canvas sm:min-h-[420px] md:h-[78dvh]"
                     aria-label={`${paper.fileName} PDF preview`}
                   >
                     <div className="p-8 text-center md:p-12">

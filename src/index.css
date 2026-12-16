@@ -37,10 +37,42 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html,
+body {
+  /* clip (not hidden) prevents horizontal scroll without breaking sticky */
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 body {
   margin: 0;
   background-color: var(--color-canvas);
-  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Media/canvas can never push past its container on any device */
+img,
+canvas,
+video,
+object,
+iframe,
+svg {
+  max-width: 100%;
+}
+
+/* Long words / file names wrap instead of overlapping neighbours */
+h1, h2, h3, h4, p, span, a, button, li, dd, dt {
+  overflow-wrap: break-word;
+}
+
+/* iOS Safari auto-zooms focused inputs below 16px — that zoom is a
+   visible layout glitch on phones, so form controls stay >=16px there */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 ::selection {

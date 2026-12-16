@@ -45,13 +45,13 @@ export default function SubjectCard({ subject }) {
     <Card3D maxTilt={9} scale={1.03} className="h-full">
       {/* Deepest physical backing sheet */}
       <div
-        className="pointer-events-none absolute -bottom-2 -right-2 h-full w-full rotate-[-2.8deg] rounded-2xl border border-white/5 bg-[#070707] opacity-50 document-stack-edge transition-all duration-300 group-hover:rotate-[-4.5deg] group-hover:opacity-75 -z-20"
+        className="pointer-events-none absolute -bottom-1 -right-1 h-full w-full rotate-[-1.6deg] rounded-2xl border border-white/5 bg-[#070707] opacity-50 document-stack-edge transition-all duration-300 group-hover:rotate-[-2.6deg] group-hover:opacity-75 -z-20"
         aria-hidden="true"
       />
 
       {/* Middle physical backing sheet */}
       <div
-        className="pointer-events-none absolute -bottom-1 -right-1 h-full w-full rotate-[1.8deg] rounded-2xl border border-white/8 bg-[#0C0C0C] opacity-75 document-stack-edge transition-all duration-300 group-hover:rotate-[3deg] group-hover:opacity-95 -z-10"
+        className="pointer-events-none absolute -bottom-0.5 -right-0.5 h-full w-full rotate-[1deg] rounded-2xl border border-white/8 bg-[#0C0C0C] opacity-75 document-stack-edge transition-all duration-300 group-hover:rotate-[1.8deg] group-hover:opacity-95 -z-10"
         aria-hidden="true"
       />
 
@@ -64,7 +64,7 @@ export default function SubjectCard({ subject }) {
             handleClick(e);
           }
         }}
-        className={`metallic-card group relative flex h-full cursor-pointer flex-col justify-between rounded-2xl p-5 select-none preserve-3d transition-all duration-200 ${
+        className={`metallic-card group relative flex h-full cursor-pointer flex-col justify-between rounded-2xl p-4 select-none preserve-3d sm:p-5 transition-all duration-200 ${
           isActivating
             ? "scale-[0.96] border-white/40 shadow-[0_0_35px_rgba(255,255,255,0.22)]"
             : "shadow-[0_20px_48px_-20px_rgba(0,0,0,0.9)] hover:border-white/20 hover:shadow-[0_24px_56px_-16px_rgba(0,0,0,0.95)] active:scale-[0.97]"
@@ -104,7 +104,7 @@ export default function SubjectCard({ subject }) {
 
           {/* Subject Title — high Z depth for dramatic parallax */}
           <p
-            className="mt-3.5 font-display text-[17px] font-bold leading-snug tracking-tight text-white transition-all duration-300 group-hover:text-white md:text-[18px]"
+            className="mt-3.5 break-words font-display text-[16px] font-bold leading-snug sm:text-[17px] tracking-tight text-white transition-all duration-300 group-hover:text-white md:text-[18px]"
             style={{ transform: "translateZ(24px)" }}
           >
             {subject.name}
@@ -131,7 +131,7 @@ export default function SubjectCard({ subject }) {
           className="mt-5 flex items-center justify-between border-t border-[#242424] pt-3.5 transition-transform duration-300"
           style={{ transform: "translateZ(18px)" }}
         >
-          <span className="text-[12px] text-[#888888]">
+          <span className="min-w-0 text-[12px] text-[#888888]">
             <span className="font-mono text-[13.5px] font-bold tabular-nums text-white">
               {formatCompact(subject.paperCount)}
             </span>{" "}

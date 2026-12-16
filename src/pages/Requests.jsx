@@ -236,8 +236,8 @@ export default function Requests() {
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-6 lg:max-w-7xl lg:pt-10 xl:max-w-[1400px]">
       {/* header */}
       <p className="micro">Request board</p>
-      <div className="mt-1 flex items-start justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold text-text lg:text-3xl lg:tracking-tight">
+      <div className="mt-1 flex flex-col items-start justify-between gap-3 sm:flex-row">
+        <h1 className="min-w-0 font-display text-2xl font-bold text-text lg:text-3xl lg:tracking-tight">
           Can't Find a Paper? <span className="hl">Submit a Request</span>.
         </h1>
         <button

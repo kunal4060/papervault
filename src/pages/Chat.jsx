@@ -186,7 +186,7 @@ export default function Chat() {
       <Navbar />
     <div className="mx-auto flex h-[calc(100dvh-4rem)] max-w-6xl flex-col px-4 pb-4 pt-4 lg:h-[calc(100dvh-4.5rem)] lg:max-w-7xl lg:px-6 lg:pt-6 xl:max-w-[1400px]">
       {/* header */}
-      <div className="mb-3 flex items-baseline justify-between lg:mb-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 lg:mb-4">
         <div>
           <p className="micro">Community</p>
           <h1 className="font-display text-2xl font-bold text-text lg:text-3xl lg:tracking-tight">
@@ -266,7 +266,7 @@ export default function Chat() {
                   : "Subject room"}
               </p>
             </div>
-            <span className="flex items-center gap-1.5 rounded-full border border-hairline px-2.5 py-1 font-mono text-[10px] text-moss">
+            <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-hairline px-2.5 py-1 font-mono text-[10px] text-moss">
               <span className="h-1.5 w-1.5 rounded-full bg-moss" />
               live
             </span>
@@ -328,7 +328,7 @@ export default function Chat() {
                     }
                   }}
                   placeholder="Ask an academic question or share notes…"
-                  className="min-h-[44px] flex-1 rounded-lg border border-hairline bg-canvas px-3 text-sm text-text placeholder:text-text-dim/80 focus:border-accent-dim focus:outline-none"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-3 text-sm text-text placeholder:text-text-dim/80 focus:border-accent-dim focus:outline-none"
                 />
                 <button
                   onClick={handleSend}

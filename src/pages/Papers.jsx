@@ -486,8 +486,8 @@ function SubjectDetail({ subjectId }) {
       </div>
 
       {/* Exam filter + sort */}
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <div className="rail -ml-1 flex flex-1 gap-2 overflow-x-auto px-1 py-1">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="rail -ml-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-1">
           <FilterChip
             active={examFilter === ALL}
             onClick={() => setExamFilter(ALL)}

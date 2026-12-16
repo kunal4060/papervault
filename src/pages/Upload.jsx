@@ -582,7 +582,7 @@ export default function Upload() {
             <ExamChips value={examType} onChange={(t) => { setExamType(t); setErrors((p) => ({ ...p, examType: undefined })); }} />
           </FieldLabel>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <FieldLabel label="Year" error={errors.year}>
               <Select
                 value={year}

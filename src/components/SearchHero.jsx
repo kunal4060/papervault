@@ -124,9 +124,9 @@ export default function SearchHero({ onSearch }) {
         <div className="lg:grid lg:grid-cols-[1fr_320px] lg:items-center lg:gap-16 xl:grid-cols-[1fr_360px] xl:gap-24">
           <div className="min-w-0">
             {/* Monospace Spatial Eyebrow */}
-            <div className="mb-4 inline-flex items-center gap-2.5 rounded-full border border-hairline bg-surface/70 py-1 pl-1.5 pr-3.5 backdrop-blur-md">
+            <div className="mb-4 inline-flex max-w-full items-center gap-2.5 rounded-full border border-hairline bg-surface/70 py-1 pl-1.5 pr-3.5 backdrop-blur-md">
               <BrandLogo size="sm" badgeClassName="!h-5 !w-5 !min-w-[20px] !rounded-full shadow-none ring-0 p-0" />
-              <span className="coord-marker">
+              <span className="coord-marker min-w-0 !text-[8.5px] !tracking-[0.14em] sm:!text-[10px] sm:!tracking-[0.24em]">
                 PV-SYS // VIT-AP DIGITAL ARCHIVE &middot; ESTD 2026
               </span>
             </div>
@@ -145,7 +145,7 @@ export default function SearchHero({ onSearch }) {
 
             {/* Monolithic Search Interface */}
             <form
-              className="mt-8 flex max-w-2xl items-center gap-2 rounded-2xl border border-hairline bg-[#111111]/90 p-2 pl-4 backdrop-blur-xl transition-all duration-300 focus-within:border-white focus-within:shadow-[0_12px_44px_rgba(255,255,255,0.09)]"
+              className="mt-8 flex max-w-2xl items-center gap-2 rounded-2xl border border-hairline bg-[#111111]/90 p-2 pl-3 backdrop-blur-xl sm:pl-4 transition-all duration-300 focus-within:border-white focus-within:shadow-[0_12px_44px_rgba(255,255,255,0.09)]"
               onSubmit={(e) => {
                 e.preventDefault();
                 onSearch?.(q, exam);
@@ -156,12 +156,12 @@ export default function SearchHero({ onSearch }) {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Enter course code… e.g. CSE3002 or MAT2001"
-                className="min-h-[44px] w-full bg-transparent font-mono text-[15px] text-white outline-none placeholder:text-[#888888] md:min-h-[50px] md:text-base"
+                className="min-h-[44px] w-full min-w-0 flex-1 bg-transparent font-mono text-[15px] text-white outline-none placeholder:text-[#888888] md:min-h-[50px] md:text-base"
                 aria-label="Search papers by course code"
               />
               <button
                 type="submit"
-                className="metallic-button min-h-[44px] shrink-0 rounded-xl px-6 text-sm font-bold text-black shadow-[0_2px_14px_rgba(255,255,255,0.25)] md:min-h-[50px] md:px-8"
+                className="metallic-button min-h-[44px] shrink-0 rounded-xl px-4 text-sm font-bold text-black shadow-[0_2px_14px_rgba(255,255,255,0.25)] sm:px-6 md:min-h-[50px] md:px-8"
               >
                 Search
               </button>

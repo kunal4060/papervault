@@ -265,7 +265,7 @@ export default function Home() {
                   {/* Internal ambient corner guide */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-3 top-3 font-mono text-[9px] uppercase tracking-widest text-text-dim/40"
+                    className="pointer-events-none absolute right-3 top-3 hidden font-mono text-[9px] uppercase tracking-widest text-text-dim/40 sm:block"
                   >
                     INDEX // VERIFIED
                   </div>

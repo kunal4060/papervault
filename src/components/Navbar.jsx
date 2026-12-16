@@ -31,7 +31,7 @@ export default function Navbar() {
         </Link>
 
         {/* Desktop Navigation */}
-        <nav className="hidden items-center gap-1.5 md:flex" aria-label="Primary">
+        <nav className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5" aria-label="Primary">
           {links.map((l) => {
             const active = l.match.includes(section);
             return (
@@ -39,7 +39,7 @@ export default function Navbar() {
                 key={l.label}
                 to={l.to}
                 aria-current={active ? "page" : undefined}
-                className={`rounded-full px-4 py-2 text-[14px] font-medium transition-all duration-200 ${
+                className={`rounded-full px-3 py-2 text-[14px] font-medium transition-all duration-200 lg:px-4 ${
                   active
                     ? "border border-hairline-bright bg-surface-plus text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                     : "text-text-dim hover:bg-surface hover:text-white"
@@ -52,7 +52,7 @@ export default function Navbar() {
 
           <Link
             to="/upload"
-            className="metallic-button ml-3 inline-flex min-h-[40px] items-center gap-2 rounded-xl px-5 text-[13.5px] font-bold text-canvas shadow-[0_2px_14px_rgba(255,255,255,0.15)] transition-all duration-200"
+            className="metallic-button ml-2 inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl px-4 text-[13.5px] font-bold text-canvas lg:ml-3 lg:px-5 shadow-[0_2px_14px_rgba(255,255,255,0.15)] transition-all duration-200"
           >
             <Icon name="upload" size={16} />
             Upload
@@ -104,7 +104,7 @@ export default function Navbar() {
             ) : (
               <button
                 onClick={signIn}
-                className="ml-1 inline-flex min-h-[40px] items-center rounded-xl px-4 text-[13.5px] font-semibold text-text-dim transition-colors hover:bg-surface hover:text-white"
+                className="ml-1 inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-xl px-3 text-[13.5px] font-semibold text-text-dim lg:px-4 transition-colors hover:bg-surface hover:text-white"
               >
                 Sign In
               </button>
