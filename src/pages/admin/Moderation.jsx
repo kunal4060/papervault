@@ -381,7 +381,7 @@ export default function Moderation() {
               role="tab"
               aria-selected={isActive}
               onClick={() => setTab(t.id)}
-              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors ${
                 isActive
                   ? "border-accent bg-accent/10 text-accent"
                   : "border-hairline text-text-dim hover:border-text-dim hover:text-text"
