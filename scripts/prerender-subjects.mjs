@@ -1,7 +1,9 @@
 /**
  * PaperVault — build-time prerender of subject pages (SEO/GEO unlock).
  *
- * Reads src/data/seoSubjects.json (stable union of ALL imported papers —
+ * Reads src/data/seoSubjects.json (static snapshot of imported papers —
+ * currently 5,121 entries / 261 codes, WITHOUT fileUrl/filename; regenerate
+ * from Firestore before claiming it covers ALL papers —
  * NEVER replace this file with a per-batch import manifest) and writes one
  * static HTML file per subject to dist/papers/<CODE>/index.html AFTER
  * `vite build` runs. Each page contains:
@@ -49,6 +51,13 @@ function main() {
   }
 
   const manifest = JSON.parse(readFileSync(join(ROOT, "src/data/seoSubjects.json"), "utf8"));
+  const missingUrl = manifest.filter((p) => !p.fileUrl).length;
+  if (missingUrl) {
+    console.warn(
+      `prerender: ${missingUrl}/${manifest.length} papers have no fileUrl — ` +
+        `rendering them as plain text (regenerate seoSubjects.json from Firestore to restore links)`
+    );
+  }
   const subjects = new Map();
   for (const p of manifest) {
     const code = p.subjectCode;
@@ -70,10 +79,13 @@ function main() {
     const examSections = [...byExam.entries()]
       .map(([exam, arr]) => {
         const items = arr
-          .map(
-            (p) =>
-              `<li><a href="${esc(p.fileUrl)}" rel="nofollow">${esc(p.filename)}</a> <span>· ${esc(String(p.year ?? ""))}${p.slot ? ` · Slot ${esc(p.slot)}` : ""}</span></li>`
-          )
+          .map((p) => {
+            const label = esc(p.title || p.filename || `${code} ${exam}`);
+            const name = p.fileUrl
+              ? `<a href="${esc(p.fileUrl)}" rel="nofollow">${label}</a>`
+              : label;
+            return `<li>${name} <span>· ${esc(String(p.year ?? ""))}${p.slot ? ` · Slot ${esc(p.slot)}` : ""}</span></li>`;
+          })
           .join("\n");
         return `<section><h2>${esc(exam)} papers (${arr.length})</h2><ul>${items}</ul></section>`;
       })
@@ -97,8 +109,8 @@ function main() {
         position: i + 1,
         item: {
           "@type": "LearningResource",
-          name: p.filename,
-          url: pageUrl,
+          name: p.title || p.filename || `${code} ${subj.name}`,
+          url: p.fileUrl || pageUrl,
           educationalLevel: "Undergraduate",
           teaches: `${code} ${subj.name}`,
         },
@@ -142,6 +154,10 @@ ${examSections}
 
     const dir = join(DIST, "papers", code);
     mkdirSync(dir, { recursive: true });
+    if (html.includes('href=""')) {
+      console.error(`prerender: empty href generated for ${code} — aborting`);
+      process.exit(1);
+    }
     writeFileSync(join(dir, "index.html"), html);
     n++;
   }
