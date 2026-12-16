@@ -53,10 +53,6 @@ export function DepthLayer({
       targetX.current = nx * (depth / 15) * speed;
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("pointermove", handlePointer, { passive: true });
-    handleScroll();
-
     let lastTime = performance.now();
     const animate = (now) => {
       const dt = Math.min((now - lastTime) / 1000, 0.1);
@@ -66,21 +62,45 @@ export function DepthLayer({
       currentY.current += (targetY.current - currentY.current) * factor;
       currentX.current += (targetX.current - currentX.current) * factor;
 
+      const settled =
+        Math.abs(targetY.current - currentY.current) < 0.05 &&
+        Math.abs(targetX.current - currentX.current) < 0.05;
+      if (settled) {
+        currentY.current = targetY.current;
+        currentX.current = targetX.current;
+      }
+
       if (ref.current) {
         ref.current.style.transform = `translate3d(${currentX.current.toFixed(
           2
         )}px, ${currentY.current.toFixed(2)}px, ${depth}px)`;
       }
 
-      rafId.current = requestAnimationFrame(animate);
+      if (settled) {
+        rafId.current = null; // stop; next scroll/pointermove restarts via start()
+      } else {
+        rafId.current = requestAnimationFrame(animate);
+      }
     };
 
-    rafId.current = requestAnimationFrame(animate);
+    const start = () => {
+      if (!rafId.current) {
+        lastTime = performance.now();
+        rafId.current = requestAnimationFrame(animate);
+      }
+    };
+
+    const onScroll = () => { handleScroll(); start(); };
+    const onPointer = (e) => { handlePointer(e); start(); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pointermove", onPointer, { passive: true });
+    handleScroll();
+    start();
 
     return () => {
       if (rafId.current) cancelAnimationFrame(rafId.current);
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("pointermove", handlePointer);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pointermove", onPointer);
     };
   }, [depth, speed, reducedMotion, disableOnMobile]);
 
@@ -131,7 +151,7 @@ export function FloatingDocument({
       </div>
 
       <div className="mt-2.5">
-        <p className="text-[8px] tracking-widest text-[#555555]">SUBJECT ARCHIVE</p>
+        <p className="text-[8px] tracking-widest text-text-dim">SUBJECT ARCHIVE</p>
         <p className="mt-0.5 font-display text-[13px] font-bold leading-tight text-[#E8E8E8]">
           {title}
         </p>
@@ -152,7 +172,7 @@ export function FloatingDocument({
       </div>
 
       {/* Bottom Archive Stamp */}
-      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between border-t border-[#1C1C1C] pt-2 text-[8px] text-[#666666]">
+      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between border-t border-[#1C1C1C] pt-2 text-[8px] text-text-dim">
         <span>ORIGINAL PAPER</span>
         <span className="rounded border border-[#333333] px-1 py-0.5 text-[#999999]">
           SEALED
@@ -272,7 +292,7 @@ export function FloatingFrame({
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute select-none border border-white/10 p-2 font-mono text-[9px] text-[#666666] ${className}`}
+      className={`pointer-events-none absolute select-none border border-white/10 p-2 font-mono text-[9px] text-text-dim ${className}`}
       style={{
         width: `${width}px`,
         height: `${height}px`,
