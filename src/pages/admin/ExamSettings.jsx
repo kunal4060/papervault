@@ -28,8 +28,8 @@ import {
 
 const EXAM_TYPES = ["CAT-1", "CAT-2", "FAT", "Lab FAT"];
 const MODES = [
-  { id: "ai", label: "AI Automated", hint: "AI auto-approves verified unique papers with an AI badge in moderation." },
-  { id: "manual", label: "Manual Review", hint: "All submissions require explicit admin approval before publishing." },
+  { id: "ai", label: "AI Automated", hint: "AI checks duplicates and badges verified-unique papers in moderation. Admin still confirms before publishing." },
+  { id: "manual", label: "Manual Review", hint: "AI is skipped. All submissions go to manual review (exact-duplicate files still blocked)." },
 ];
 
 export default function ExamSettings() {
@@ -58,7 +58,7 @@ export default function ExamSettings() {
           setStartDate(s.startDate);
           setEndDate(s.endDate);
           setLabel(s.label ?? "");
-          setMode(m.mode === "manual" ? "manual" : "ai");
+          setMode(m.mode === "ai" ? "ai" : "manual");
         }
       } catch (e) {
         if (!cancelled) {

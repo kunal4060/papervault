@@ -12,41 +12,137 @@ rules_version = '2';
 // Security hardening (audit 2026-10-10):
 //  - users: create rule added (new logins were denied before); role locked
 //    to 'user' on create; admin can list users.
-//  - uploads: create locked to status pending/ai_approved.
+//  - uploads: create owner-bound, exact field allowlist; status pending,
+//    or ai_approved ONLY while settings/moderation.mode == 'ai' (and the
+//    aiApproved/aiVerdict.aiChecked flags must agree). No self-approve.
 //  - requests: updates are upvote-only (self-add to requestedBy).
 //  - chat: create binds uid to sender, 1000-char cap; delete = own or mod.
 //  - reports: create binds reportedBy to sender, details capped.
-//  - papers: public can only bump downloads/views counters.
+//  - papers: public read ONLY if approved (owner/mod read any status);
+//    public can only +1 ONE counter (downloads/views) per write, on
+//    approved papers only. Notes: same approved-only public read.
 
 service cloud.firestore {
   match /databases/{db}/documents {
 
     function isAdmin() {
       return request.auth != null &&
-        get(/databases/$(db)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        exists(/databases/$(db)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(db)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin';
     }
 
     function isMod() {
       return request.auth != null &&
-        get(/databases/$(db)/documents/users/$(request.auth.uid)).data.role in ['admin', 'moderator'];
+        exists(/databases/$(db)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(db)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'moderator'];
     }
 
-    // Papers: public read, mod/admin write.
-    // Public can increment downloads/views counters (for stats).
-    // NOTE: pending/rejected papers are readable by anyone (M1 accepted risk —
-    // scoping read to status=='approved' would need a composite index for the
-    // subject listing query; fileUrls are public-by-design Cloudinary URLs).
-    match /papers/{id} {
-      allow read: if true;
-      allow create, delete: if isMod();
-      allow update: if isMod() || (
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloads', 'views'])
+    // AI moderation toggle (settings/moderation, admin-written): only an
+    // explicit stored mode == 'ai' enables ai_approved upload creates.
+    function aiModerationEnabled() {
+      return exists(/databases/$(db)/documents/settings/moderation) &&
+        get(/databases/$(db)/documents/settings/moderation).data.get('mode', '') == 'ai';
+    }
+
+    // Public counter bump: exactly ONE of downloads/views, exactly +1.
+    // Missing counter (legacy doc) may be created at 1 — that is what
+    // increment(1) produces. Anything else (jump, reset, decrement,
+    // both fields, extra field, type change, delete) is denied.
+    // .get(..., default) keeps missing fields from erroring the rule.
+    function isCounterBump() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+        changed.hasOnly(['downloads']) && 'downloads' in changed &&
+        resource.data.get('downloads', 0) is number &&
+        request.resource.data.get('downloads', -1) ==
+          resource.data.get('downloads', 0) + 1
+      ) || (
+        changed.hasOnly(['views']) && 'views' in changed &&
+        resource.data.get('views', 0) is number &&
+        request.resource.data.get('views', -1) ==
+          resource.data.get('views', 0) + 1
       );
     }
 
-    // Notes: public read, admin-only write.
+    // New upload: owner-bound, exact field allowlist, typed/capped fields.
+    // Server-trusted fields (paperId, rejectionReason, status transitions)
+    // can never be set by the uploader — they are not in the allowlist.
+    // status 'ai_approved' additionally requires AI moderation mode ON in
+    // settings, aiApproved == true and aiVerdict.aiChecked == true, so the
+    // toggle is enforced server-side, not just in the client.
+    function isValidUploadCreate() {
+      let d = request.resource.data;
+      return request.auth != null
+        && d.userId == request.auth.uid
+        && d.createdAt == request.time
+        && d.keys().hasOnly([
+             'userId', 'uploaderName', 'fileName', 'subjectId', 'subjectCode',
+             'examType', 'year', 'slot', 'faculty', 'fileHash', 'fileUrl',
+             'filePath', 'fileSize', 'textSample', 'aiVerdict', 'aiApproved',
+             'moderationMode', 'status', 'createdAt'])
+        && d.keys().hasAll([
+             'userId', 'uploaderName', 'fileName', 'subjectId', 'subjectCode',
+             'examType', 'year', 'slot', 'faculty', 'fileHash', 'fileUrl',
+             'filePath', 'fileSize', 'textSample', 'aiVerdict', 'aiApproved',
+             'moderationMode', 'status', 'createdAt'])
+        && d.uploaderName is string && d.uploaderName.size() <= 500
+        && d.fileName is string && d.fileName.size() <= 300
+        && d.subjectId is string && d.subjectCode is string
+        && d.examType is string && d.slot is string && d.faculty is string
+        && d.year is int
+        && d.fileHash is string && d.fileHash.size() <= 128
+        && d.fileUrl is string && d.fileUrl.size() <= 2000
+        && d.fileUrl.matches('https://res[.]cloudinary[.]com/.*')
+        && d.filePath is string && d.filePath.size() <= 500
+        && d.fileSize is int && d.fileSize > 0
+        && d.fileSize <= 25 * 1024 * 1024
+        && d.textSample is string && d.textSample.size() <= 10000
+        && d.aiVerdict is map
+        && d.aiVerdict.keys().hasOnly(['isDuplicate', 'reason', 'aiChecked'])
+        && d.aiVerdict.keys().hasAll(['isDuplicate', 'reason', 'aiChecked'])
+        && d.aiVerdict.isDuplicate is bool
+        && d.aiVerdict.aiChecked is bool
+        && d.aiVerdict.reason is string && d.aiVerdict.reason.size() <= 2000
+        && d.aiApproved is bool
+        && d.moderationMode in ['ai', 'manual']
+        && (
+          (d.status == 'pending' && d.aiApproved == false)
+          || (d.status == 'ai_approved' && d.aiApproved == true
+              && d.moderationMode == 'ai'
+              && d.aiVerdict.aiChecked == true
+              && aiModerationEnabled())
+        );
+    }
+
+    // Papers: public read ONLY if approved; owner (uploaderId) reads own
+    // any-status; mod/admin read all. Mod/admin write.
+    // Public can +1 one downloads/views counter on approved papers only.
+    // NOTE: fileUrls remain public-by-design Cloudinary URLs — this scopes
+    // Firestore metadata, it does not revoke a known Cloudinary URL.
+    match /papers/{id} {
+      allow read: if resource.data.get('status', '') == 'approved'
+        || isMod()
+        || (request.auth != null
+            && resource.data.get('uploaderId', '') == request.auth.uid);
+      allow create, delete: if isMod();
+      // Counter check first: public bumps don't evaluate isMod()'s get()
+      // (saves a billed read per view/download).
+      allow update: if (resource.data.get('status', '') == 'approved'
+          && isCounterBump())
+        || isMod();
+    }
+
+    // Notes: public read ONLY if approved; owner (uploadedBy == uid) reads
+    // own any-status; admin reads all. Admin-only write.
+    // Legacy notes have uploadedBy 'admin' (not a uid) — owner clause only
+    // matches future user-uploaded notes that store the real uid.
+    // DEPLOY ORDER: backfill status:'approved' on existing notes first,
+    // or the whole notes library becomes unreadable (see patch 11).
     match /notes/{id} {
-      allow read: if true;
+      allow read: if resource.data.get('status', '') == 'approved'
+        || isAdmin()
+        || (request.auth != null
+            && resource.data.get('uploadedBy', '') == request.auth.uid);
       allow create, update, delete: if isAdmin();
     }
 
@@ -67,10 +163,12 @@ service cloud.firestore {
     match /uploads/{id} {
       allow read: if request.auth != null &&
         (resource.data.userId == request.auth.uid || isMod());
-      allow create: if request.auth != null
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.status in ['pending', 'ai_approved'];
+      allow create: if isValidUploadCreate();
+      // Status transitions (pending/ai_approved -> approved/rejected) and
+      // trusted fields (paperId, rejectionReason) are mod-only.
+      // Owner has NO update/delete path — unchanged from before.
       allow update: if isMod();
+      allow delete: if false;
     }
 
     // Users: self read; admins can list; anyone can create ONLY their own doc
@@ -127,10 +225,14 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Moderation mode settings: public read, admin-only write.
+    // Moderation mode settings: public read, admin-only write,
+    // value/shape validated (request.resource.data is the post-merge doc,
+    // so this also covers merge:true writes).
     match /settings/moderation {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isAdmin()
+        && request.resource.data.keys().hasOnly(['mode', 'updatedAt'])
+        && request.resource.data.mode in ['ai', 'manual'];
     }
   }
 }

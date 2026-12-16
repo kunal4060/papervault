@@ -6,11 +6,16 @@ Firebase Storage ko Blaze (paid) plan chahiye, isliye PaperVault ab **Cloudinary
 
 1. **Free account banao:** https://cloudinary.com/users/register_free — card nahi mangta.
 2. **Cloud name copy karo:** Dashboard ke top pe dikhega (e.g. `dxyabc123`).
-3. **Unsigned upload preset banao:**
+3. **Unsigned upload preset banao — LOCKED DOWN (yehi asli security hai):**
    - Dashboard → Settings (gear icon) → **Upload** tab → **Upload presets** → **Add upload preset**
-   - **Signing Mode:** `Unsigned` select karo (zaroori!)
-   - **Folder:** `papervault` (optional, organized rahega)
-   - Baaki default rehne do → **Save**. Preset ka naam copy karo (e.g. `papervault_unsigned`).
+   - **Signing Mode:** `Unsigned` (static site hai, backend nahi — preset naam public hoga)
+   - **Asset folder:** `papervault/uploads`
+   - **Disallow public ID:** ON · **Use filename as public ID:** OFF · **Append unique suffix / Unique filename:** ON · **Overwrite:** OFF
+   - **Allowed formats:** `pdf` ONLY (blank = sab formats allowed — kabhi blank mat chhodo)
+   - **Format (conversion):** blank · **Access mode / delivery type:** Public / Upload
+   - **Tags:** `papervault-ugc` · **Moderation:** OFF (Firestore moderation hi gate hai)
+   - **Max file size:** `25 MB` agar field dikhe toh
+   - **Save**. Preset ka naam copy karo.
 4. **`.env` me daalo** (project root me `.env` file banao agar nahi hai):
    ```
    VITE_CLOUDINARY_CLOUD_NAME=tumhara_cloud_name
@@ -26,5 +31,6 @@ Firebase Storage ko Blaze (paid) plan chahiye, isliye PaperVault ab **Cloudinary
 
 ## Note
 
-- Cloud name + preset naam **public** hote hain (frontend code me rehte hain) — ye secret nahi hain, tension mat lo.
-- Uploads sirf login wale users kar sakte hain (app ka LoginGate waise hi hai); preset pe chaaho toh file-size limit laga sakte ho Cloudinary dashboard se.
+- Cloud name + preset naam **public** hain (frontend bundle me hain) — ye secret nahi hain, lekin iska matlab hai **koi bhi seedha Cloudinary API ko PDF bhej sakta hai**, site/login bypass karke. LoginGate sirf app + Firestore record ko bachata hai, Cloudinary account ko nahi.
+- Isliye preset restrictions (pdf-only, disallow public ID, fixed folder, size cap) hi asli enforcement hain — inhe kabhi relax mat karo. Unsigned upload existing asset ko overwrite nahi kar sakta (Cloudinary overwrite hamesha false rakhta hai), aur code random public_id use karta hai taaki koi official paper ka id pehle se claim na kar sake.
+- Cloudinary **API secret kabhi** frontend / `VITE_` var / repo me mat daalo. Signed uploads chahiye toh pehle ek chhota backend (e.g. Cloudflare Worker) lagega jo Firebase login verify karke signature de.

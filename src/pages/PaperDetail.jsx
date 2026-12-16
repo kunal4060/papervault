@@ -214,21 +214,59 @@ function AiAnalysisPanel({ analysis }) {
 /* Shows when no pre-computed aiAnalysis exists.                        */
 /* ------------------------------------------------------------------ */
 
+const AI_SUMMARY_SESSION_CAP = 5;
+const AI_SUMMARY_COUNT_KEY = "papervault:ai-summary-count";
+
+function aiSummaryCacheKey(paper) {
+  return `papervault:ai-summary:${paper?.id ?? ""}`;
+}
+function aiSummaryVersion(paper) {
+  return String(
+    paper?.fileHash ?? paper?.updatedAt?.seconds ?? paper?.createdAt?.seconds ?? ""
+  );
+}
+function readCachedSummary(paper) {
+  try {
+    const raw = localStorage.getItem(aiSummaryCacheKey(paper));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.version === aiSummaryVersion(paper) && parsed?.summary
+      ? parsed.summary
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function AiSummaryGenerator({ paper }) {
-  const [summary, setSummary] = useState(null);
+  const { user, signIn } = useAuth();
+  const [summary, setSummary] = useState(() => readCachedSummary(paper));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Don't show if pre-computed analysis exists
+  // Don't show if pre-computed analysis exists, or AI isn't configured.
   if (paper?.aiAnalysis?.topics?.length) return null;
+  if (!GEMINI_CONNECTED) return null;
 
   async function generate() {
+    if (!user || summary) return;
+    // Soft per-session cap: summary generation burns shared Gemini quota.
+    let used = 0;
+    try {
+      used = Number(sessionStorage.getItem(AI_SUMMARY_COUNT_KEY)) || 0;
+    } catch { /* storage unavailable — cap is best-effort */ }
+    if (used >= AI_SUMMARY_SESSION_CAP) {
+      setError(
+        `AI summary limit reached for this session (${AI_SUMMARY_SESSION_CAP}). Please try again later.`
+      );
+      return;
+    }
+    try {
+      sessionStorage.setItem(AI_SUMMARY_COUNT_KEY, String(used + 1));
+    } catch { /* best-effort */ }
     setLoading(true);
     setError(null);
     try {
-      if (!GEMINI_CONNECTED) {
-        throw new Error("AI service is currently unavailable. Please try again shortly.");
-      }
       const prompt = `You are a helpful study assistant for VIT-AP students. Write a short, practical exam-prep summary in professional English for this question paper:
 
 Subject: ${paper.subjectName || paper.subjectId || "Unknown"}
@@ -238,9 +276,19 @@ Year: ${paper.year || "N/A"}
 Slot: ${paper.slot || "N/A"}
 
 Keep it concise (4-6 lines): what kind of paper this is, how to prepare for it, and one practical tip. Do NOT invent specific questions or topics — keep it general and honest. Respond in plain text, no JSON.`;
-      const { text } = await callGemini(prompt, { jsonMode: false });
+      const { text } = await callGemini(prompt, {
+        jsonMode: false,
+        maxOutputTokens: 512,
+      });
       if (!text?.trim()) throw new Error("No analysis generated. Please try again.");
-      setSummary(text.trim());
+      const clean = text.trim();
+      setSummary(clean);
+      try {
+        localStorage.setItem(
+          aiSummaryCacheKey(paper),
+          JSON.stringify({ version: aiSummaryVersion(paper), summary: clean })
+        );
+      } catch { /* cache is best-effort */ }
     } catch (e) {
       setError(e.message || "Failed to generate summary.");
     } finally {
@@ -258,7 +306,22 @@ Keep it concise (4-6 lines): what kind of paper this is, how to prepare for it, 
         Paper <span className="hl-soft">Executive Summary</span>
       </h2>
 
-      {!summary && !loading && (
+      {!summary && !loading && !user && (
+        <div className="mt-4">
+          <p className="text-[14px] text-text-dim">
+            Sign in to generate an AI summary of this paper.
+          </p>
+          <button
+            onClick={signIn}
+            className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-[14px] font-semibold text-black transition hover:brightness-110"
+          >
+            <Icon name="spark" size={16} />
+            Sign in to generate
+          </button>
+        </div>
+      )}
+
+      {!summary && !loading && user && (
         <div className="mt-4">
           <p className="text-[14px] text-text-dim">
             Generate an AI summary of this paper to accelerate your exam preparation.
@@ -283,12 +346,14 @@ Keep it concise (4-6 lines): what kind of paper this is, how to prepare for it, 
       {error && (
         <div className="mt-4 rounded-lg border border-brick/40 bg-brick/10 px-4 py-3">
           <p className="text-[14px] text-brick">{error}</p>
-          <button
-            onClick={generate}
-            className="mt-2 text-[13px] font-semibold text-accent hover:underline"
-          >
-            Retry
-          </button>
+          {user && !summary && (
+            <button
+              onClick={generate}
+              className="mt-2 text-[13px] font-semibold text-accent hover:underline"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 

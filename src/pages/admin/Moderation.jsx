@@ -28,6 +28,10 @@ import { formatDate } from "../../utils/format.js";
 
 const REJECT_REASONS = ["Duplicate", "Unreadable", "Wrong subject", "Other"];
 
+// AI state derives from status (rules-enforced), not the spoofable
+// aiApproved boolean a crafted client could set on a pending doc.
+const isAiApproved = (item) => item.status === "ai_approved";
+
 function VerdictBox({ verdict }) {
   if (!verdict) {
     return (
@@ -39,7 +43,7 @@ function VerdictBox({ verdict }) {
       </div>
     );
   }
-  // verdict shape: { isDuplicate, reason } (see Upload.jsx → createUpload)
+  // verdict shape: { isDuplicate, reason, aiChecked } (see Upload.jsx → createUpload)
   const dup = verdict.isDuplicate ?? verdict.duplicate ?? false;
   return (
     <div
@@ -114,7 +118,7 @@ function QueueRow({ item, subjectName, onApprove, onReject, readOnly }) {
             </Badge>
             <span className="font-mono tabular-nums">{item.year ?? "—"}</span>
             {item.slot && <span className="font-mono">Slot {item.slot}</span>}
-            {item.aiApproved && (
+            {isAiApproved(item) && (
               <Badge tone="moss" title="Verified unique by AI — awaiting admin confirmation">
                 AI Approved
               </Badge>
@@ -168,7 +172,7 @@ function QueueRow({ item, subjectName, onApprove, onReject, readOnly }) {
             disabled={busy}
           >
             <IcoCheck className="h-4 w-4" />
-            {busy ? "Saving…" : item.aiApproved ? "Confirm approve" : "Approve"}
+            {busy ? "Saving…" : isAiApproved(item) ? "Confirm approve" : "Approve"}
           </Button>
           <Button
             variant="danger"
@@ -268,7 +272,7 @@ export default function Moderation() {
     const item = queue.find((q) => q.id === id);
     if (!item) return;
     try {
-      const paperId = await createPaper({
+      const { id: paperId } = await createPaper({
         fileName: item.fileName,
         subjectId: item.subjectId,
         subjectCode: item.subjectCode,
@@ -288,18 +292,36 @@ export default function Moderation() {
       });
       await updateUpload(id, { status: "approved", paperId });
       try {
-        if (GEMINI_CONNECTED && item.textSample && item.subjectId) {
-          const syllabus = await getSyllabus(item.subjectId);
-          if (syllabus?.modules?.length) {
-            const analysis = await analyzePaper({
-              paperText: item.textSample,
-              syllabusModules: syllabus.modules,
-            });
-            await updatePaper(paperId, { aiAnalysis: analysis });
+        if (item.aiAnalysis?.topics?.length) {
+          // Analysis already exists — copy it, don't re-run Gemini.
+          await updatePaper(paperId, { aiAnalysis: item.aiAnalysis });
+        } else {
+          if (!GEMINI_CONNECTED || !item.textSample || !item.subjectId) {
+            throw new Error("AI analysis skipped: Gemini/textSample/subjectId missing");
           }
+          const syllabus = await getSyllabus(item.subjectId);
+          if (!syllabus?.modules?.length) {
+            throw new Error("AI analysis skipped: no syllabus modules for subject");
+          }
+          const analysis = await analyzePaper({
+            paperText: item.textSample,
+            syllabusModules: syllabus.modules,
+          });
+          if (!analysis.topics?.length) {
+            throw new Error("AI analysis returned no topics — not saved");
+          }
+          await updatePaper(paperId, {
+            aiAnalysis: { ...analysis, analyzedAt: new Date().toISOString() },
+          });
         }
-      } catch {
-        /* analysis is optional — approval already succeeded */
+      } catch (e) {
+        // Approval already succeeded; surface the analysis failure instead
+        // of swallowing it so it can be retried/backfilled.
+        console.error("[Moderation] AI analysis save failed:", e);
+        setDone((d) => [
+          { id: `${id}-ai`, label: `${item.fileName ?? id} — approved, but AI analysis not saved (${e?.message ?? "unknown error"}).`, ok: false },
+          ...d,
+        ]);
       }
       setQueue((q) => q.filter((x) => x.id !== id));
       setDone((d) => [
@@ -369,8 +391,8 @@ export default function Moderation() {
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Moderation queue tabs">
         {[
           { id: "all", label: "All", count: queue.length + rejected.length },
-          { id: "pending", label: "Pending", count: queue.filter((q) => !q.aiApproved).length },
-          { id: "ai", label: "AI Approved", count: queue.filter((q) => q.aiApproved).length },
+          { id: "pending", label: "Pending", count: queue.filter((q) => !isAiApproved(q)).length },
+          { id: "ai", label: "AI Approved", count: queue.filter((q) => isAiApproved(q)).length },
           { id: "rejected", label: "Rejected", count: rejected.length },
         ].map((t) => {
           const isActive = tab === t.id;
@@ -420,9 +442,9 @@ export default function Moderation() {
       ) : (() => {
         const items =
           tab === "ai"
-            ? queue.filter((q) => q.aiApproved)
+            ? queue.filter((q) => isAiApproved(q))
             : tab === "pending"
-              ? queue.filter((q) => !q.aiApproved)
+              ? queue.filter((q) => !isAiApproved(q))
               : queue;
         if (items.length === 0) {
           return (

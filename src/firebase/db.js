@@ -26,6 +26,7 @@ import {
   serverTimestamp,
   arrayUnion,
   increment,
+  runTransaction,
 } from "firebase/firestore";
 
 const toRow = (d) => ({ id: d.id, ...d.data() });
@@ -147,7 +148,11 @@ export async function saveSyllabus(subjectId, { modules, pdfUrl }) {
 export async function getPapers(subjectId, filters = {}) {
   const { year, examType, slot } = filters;
   const snap = await getDocs(
-    query(collection(db, "papers"), where("subjectId", "==", subjectId))
+    query(
+      collection(db, "papers"),
+      where("subjectId", "==", subjectId),
+      where("status", "==", "approved")
+    )
   );
   return snap.docs
     .map(toRow)
@@ -161,7 +166,7 @@ export async function getPapers(subjectId, filters = {}) {
     .sort((a, b) => b.year - a.year || (b.downloads ?? 0) - (a.downloads ?? 0));
 }
 
-/** Single paper by id (any status — detail page is public). */
+/** Single paper by id (approved for public; owner/mod may read any status — rules-enforced). */
 export async function getPaper(id) {
   if (!id) return null;
   const snap = await getDoc(doc(db, "papers", id));
@@ -241,7 +246,11 @@ export async function bumpViews(id) {
 /** Notes for a subject, ordered by syllabus module. */
 export async function getNotes(subjectId) {
   const snap = await getDocs(
-    query(collection(db, "notes"), where("subjectId", "==", subjectId))
+    query(
+      collection(db, "notes"),
+      where("subjectId", "==", subjectId),
+      where("status", "==", "approved")
+    )
   );
   return snap.docs
     .map(toRow)
@@ -258,6 +267,7 @@ export async function getAllNotes() {
 export async function createNote(data) {
   const ref = await addDoc(collection(db, "notes"), {
     ...data,
+    status: data.status ?? "approved",
     createdAt: serverTimestamp(),
   });
   return { id: ref.id };
@@ -284,14 +294,47 @@ export async function getMyUploads(uid) {
   });
 }
 
-/** Record a new upload (default status "pending" → moderation queue). */
+/** Record a new upload (default status "pending" → moderation queue).
+ * Idempotent: deterministic doc id (userId + fileHash) with a
+ * create-if-absent transaction, so double-submit / cancel-resubmit /
+ * two tabs produce ONE record. A previously rejected upload may be
+ * retried under the next _r<n> suffix. Status is normalized here and
+ * enforced in firestore.rules: "ai_approved" only when the caller also
+ * asserts aiApproved (AI moderation mode + Gemini actually ran); rules
+ * additionally require settings/moderation.mode == "ai". */
 export async function createUpload(data) {
-  const ref = await addDoc(collection(db, "uploads"), {
-    ...data,
-    status: data.status ?? "pending",
-    createdAt: serverTimestamp(),
-  });
-  return { id: ref.id };
+  const status =
+    data.status === "ai_approved" && data.aiApproved === true
+      ? "ai_approved"
+      : "pending";
+  const record = { ...data, status, aiApproved: status === "ai_approved" };
+  if (!data.userId || !data.fileHash) {
+    // Fallback (should not happen — Upload always passes both).
+    const ref = await addDoc(collection(db, "uploads"), {
+      ...record,
+      createdAt: serverTimestamp(),
+    });
+    return { id: ref.id, deduplicated: false };
+  }
+  // Deterministic ID: same user + same file bytes = same upload record.
+  const baseId = `${data.userId}_${data.fileHash}`;
+  for (let n = 0; ; n++) {
+    const id = n === 0 ? baseId : `${baseId}_r${n}`;
+    const result = await runTransaction(db, async (tx) => {
+      const ref = doc(db, "uploads", id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        // Rejected earlier → allow a fresh attempt under the next suffix;
+        // pending/ai_approved/approved → this is a duplicate, return it.
+        return snap.data().status === "rejected"
+          ? null
+          : { id, deduplicated: true };
+      }
+      tx.set(ref, { ...record, createdAt: serverTimestamp() });
+      return { id, deduplicated: false };
+    });
+    if (result) return result;
+  }
 }
 
 /** Uploads awaiting moderation (admin): manual-pending + AI-approved. Newest first. */
@@ -404,7 +447,7 @@ export async function getStats() {
   const [papersSnap, subjectsSnap, notesSnap] = await Promise.all([
     getDocs(query(collection(db, "papers"), where("status", "==", "approved"))),
     getDocs(query(collection(db, "subjects"), where("active", "==", true))),
-    getDocs(collection(db, "notes")),
+    getDocs(query(collection(db, "notes"), where("status", "==", "approved"))),
   ]);
   return {
     papers: papersSnap.size,
@@ -604,16 +647,21 @@ export async function saveExamCountdown({ examType, startDate, endDate, label })
 /*   { mode: "ai" | "manual", updatedAt }                              */
 /* ------------------------------------------------------------------ */
 
-/** Default shown when the settings doc doesn't exist yet. */
+/** Default when the settings doc doesn't exist yet. Fail-closed: manual. */
 export const DEFAULT_MODERATION = {
-  mode: "ai",
+  mode: "manual",
 };
+
+/** Only an explicit stored "ai" enables AI; anything else is manual. */
+function normalizeModeration(data) {
+  return { mode: data?.mode === "ai" ? "ai" : "manual" };
+}
 
 /** Read the moderation mode (one-shot). Falls back to defaults. */
 export async function getModerationMode() {
   try {
     const snap = await getDoc(doc(db, "settings", "moderation"));
-    if (snap.exists()) return { ...DEFAULT_MODERATION, ...snap.data() };
+    if (snap.exists()) return normalizeModeration(snap.data());
   } catch {
     /* fall through to defaults */
   }
@@ -625,7 +673,7 @@ export function subscribeModerationMode(cb) {
   return onSnapshot(
     doc(db, "settings", "moderation"),
     (snap) => {
-      cb(snap.exists() ? { ...DEFAULT_MODERATION, ...snap.data() } : { ...DEFAULT_MODERATION }, null);
+      cb(normalizeModeration(snap.exists() ? snap.data() : null), null);
     },
     (err) => cb({ ...DEFAULT_MODERATION }, err)
   );
@@ -636,7 +684,7 @@ export async function saveModerationMode(mode) {
   await setDoc(
     doc(db, "settings", "moderation"),
     {
-      mode: mode === "manual" ? "manual" : "ai",
+      mode: mode === "ai" ? "ai" : "manual",
       updatedAt: serverTimestamp(),
     },
     { merge: true }

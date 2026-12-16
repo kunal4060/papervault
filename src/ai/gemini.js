@@ -3,16 +3,18 @@
  *
  * SECURITY — READ BEFORE ADDING A KEY:
  * Vite inlines VITE_* env vars into the PUBLIC JS bundle, so the key is
- * visible to anyone who opens the site. That is ONLY acceptable because the
- * key MUST have HTTP referrer restrictions in Google Cloud Console
- * (APIs & Services → Credentials → this key → Application restrictions →
- * HTTP referrers → https://kunal4060.github.io/*, API restrictions →
- * Generative Language API only). With that restriction, a stolen key is
- * useless outside the site — this is Google's documented pattern for
- * browser-side API keys.
+ * visible to anyone who opens the site. HTTP referrer restrictions in
+ * Google Cloud Console (APIs & Services → Credentials → this key →
+ * Application restrictions → HTTP referrers → https://kunal4060.github.io/*,
+ * API restrictions → Generative Language API only) stop CASUAL reuse
+ * (another website embedding the key), but they are NOT a hard security
+ * boundary: the Referer header is client-supplied and trivially spoofed by
+ * any non-browser client (curl / script) replaying the extracted key.
+ * The real protections are: API restriction + quota caps in Cloud Console
+ * + the call-site cost controls in this codebase (sign-in gating, caching,
+ * output caps) + (later, if abuse is observed) a server-side proxy that
+ * verifies the Firebase ID token and rate-limits per user.
  * NEVER put an unrestricted key in VITE_GEMINI_API_KEY. See AI_KEY_SETUP.md.
- * For production, move these calls to Cloud Functions (§6: same
- * request/response contract, frontend unchanged).
  *
  * Behavior:
  *  - VITE_GEMINI_API_KEY present → real call to the Generative Language API.
@@ -26,6 +28,7 @@ const API_KEY =
   "";
 const MODEL = "gemini-3.8-flash";
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+const TIMEOUT_MS = 20_000;
 
 /** True when a real key is configured. */
 export const GEMINI_CONNECTED = Boolean(API_KEY);
@@ -36,31 +39,113 @@ function requireKey() {
   }
 }
 
+// In-flight dedupe + session cache: identical prompts (double-clicks,
+// re-renders, revisits within the session) share one API call instead of
+// burning quota per click. Keyed by SHA-256 of model + options + prompt.
+const callCache = new Map(); // cacheKey -> Promise<{text, data}>
+
+async function cacheKeyFor(prompt, jsonMode, maxOutputTokens) {
+  const raw = `${MODEL}\n${jsonMode}\n${maxOutputTokens}\n${prompt}`;
+  try {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(raw)
+    );
+    return [...new Uint8Array(digest)]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return raw; // non-secure context etc. — prompt itself still dedupes
+  }
+}
+
 /**
  * Send a prompt to Gemini.
  * @param {string} prompt
- * @param {{ jsonMode?: boolean }} [opts] — ask for a JSON response
+ * @param {{ jsonMode?: boolean, signal?: AbortSignal,
+ *           maxOutputTokens?: number }} [opts]
+ *   jsonMode — ask for a JSON response.
+ *   signal — caller cancellation (e.g. upload cancel); bypasses the
+ *     shared cache so aborting one caller can't kill another's call.
+ *   maxOutputTokens — output cap (quota control); default 1024 for JSON
+ *     verdict/analysis calls, 512 for plain-text summaries.
  * @returns {Promise<{ text: string, data: any|null }>}
  *   `data` is the parsed JSON when jsonMode is true and parsing succeeds.
- * @throws when the API key is not configured.
+ * @throws when the API key is not configured, on timeout, or on HTTP error
+ *   (HTTP 429 throws a distinct quota error; never auto-retried).
  */
-export async function callGemini(prompt, { jsonMode = true } = {}) {
+export async function callGemini(
+  prompt,
+  { jsonMode = true, signal, maxOutputTokens } = {}
+) {
   requireKey();
+  const cap = maxOutputTokens ?? (jsonMode ? 1024 : 512);
 
-  // TODO: wire real API — this path is untested against live quotas; add
-  // retries/backoff and server-side rate limiting before production.
-  const res = await fetch(`${ENDPOINT}?key=${API_KEY}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: jsonMode
-        ? { responseMimeType: "application/json" }
-        : undefined,
-    }),
-  });
+  if (!signal) {
+    const key = await cacheKeyFor(prompt, jsonMode, cap);
+    const hit = callCache.get(key);
+    if (hit) return hit;
+    const pending = doCallGemini(prompt, { jsonMode, maxOutputTokens: cap });
+    callCache.set(key, pending);
+    // Cache successes for the session; failures may be retried by the user.
+    pending.catch(() => {
+      if (callCache.get(key) === pending) callCache.delete(key);
+    });
+    return pending;
+  }
+  return doCallGemini(prompt, { jsonMode, signal, maxOutputTokens: cap });
+}
+
+async function doCallGemini(prompt, { jsonMode, signal, maxOutputTokens }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const onCallerAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onCallerAbort, { once: true });
+  }
+
+  let res;
+  try {
+    res = await fetch(ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        // Header transport (not ?key= in the URL): keeps the key out of
+        // URLs, logs and referrer leakage. Still visible in DevTools.
+        "x-goog-api-key": API_KEY,
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          maxOutputTokens,
+          ...(jsonMode ? { responseMimeType: "application/json" } : {}),
+        },
+      }),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === "AbortError" && signal?.aborted) throw err;
+    if (err?.name === "AbortError") {
+      const e = new Error("Gemini request timed out — please retry.");
+      e.code = "GEMINI_TIMEOUT";
+      throw e;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onCallerAbort);
+  }
 
   if (!res.ok) {
+    if (res.status === 429) {
+      // Distinct quota error; do NOT auto-retry (retry storms burn quota).
+      const e = new Error(
+        "Gemini quota exceeded (HTTP 429) — AI check unavailable, manual review applies."
+      );
+      e.code = "GEMINI_QUOTA";
+      throw e;
+    }
     throw new Error(`Gemini API error: ${res.status}`);
   }
   const json = await res.json();
@@ -81,67 +166,23 @@ function safeParse(text) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Embedding + convenience wrappers (BACKEND_PLAN.md §5.1 contract).
-// ---------------------------------------------------------------------------
-
-const EMBED_MODEL = "text-embedding-004";
-const EMBED_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${EMBED_MODEL}:embedContent`;
-
-/**
- * Get an embedding vector for a text snippet (dedup similarity).
- * @param {string} text — keep short (~2000 chars)
- * @returns {Promise<number[]>} embedding vector
- * @throws when the API key is not configured.
- */
-export async function getEmbedding(text) {
-  requireKey();
-  const res = await fetch(`${EMBED_ENDPOINT}?key=${API_KEY}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      content: { parts: [{ text: text.slice(0, 8000) }] },
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`Gemini embed error: ${res.status}`);
-  }
-  const json = await res.json();
-  return json.embedding.values;
-}
-
 /**
  * Ask Gemini for a structured JSON answer.
  * @param {string} prompt — must instruct JSON-only output
+ * @param {{ signal?: AbortSignal, maxOutputTokens?: number }} [opts]
  * @returns {Promise<any>} parsed JSON
  * @throws when the API key is not configured or the response is unparseable.
  */
-export async function generateJSON(prompt) {
+export async function generateJSON(prompt, opts = {}) {
   requireKey();
-  const { data } = await callGemini(prompt, { jsonMode: true });
+  const { data } = await callGemini(prompt, { jsonMode: true, ...opts });
   if (data === null) {
     throw new Error("Gemini returned unparseable JSON.");
   }
   return data;
 }
 
-/**
- * Cosine similarity between two embedding vectors.
- * @param {number[]} a
- * @param {number[]} b
- * @returns {number} 0..1 (1 = identical)
- */
-export function cosineSimilarity(a, b) {
-  if (!a?.length || !b?.length || a.length !== b.length) return 0;
-  let dot = 0,
-    na = 0,
-    nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  if (na === 0 || nb === 0) return 0;
-  // Clamp: floating error can push slightly outside [-1, 1].
-  return Math.min(1, Math.max(0, dot / (Math.sqrt(na) * Math.sqrt(nb))));
-}
+// NOTE: getEmbedding()/cosineSimilarity() were removed (patch 08): no paper
+// ever stored a textEmbedding, so the embedding call on every upload was
+// computed and discarded — pure quota burn. Duplicate detection now uses
+// free local text similarity; Gemini runs only in the doubtful band.
