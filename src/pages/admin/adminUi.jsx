@@ -133,6 +133,7 @@ const TABS = [
 export function AdminShell({ active, title, subtitle, badge, children }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-black">Skip to content</a>
       <div className="mx-auto max-w-6xl px-4 py-6 md:py-10">
         <div className="mb-4 flex items-center justify-between border-b border-hairline pb-4">
           <Link to="/" className="group inline-flex items-center">
@@ -179,7 +180,7 @@ export function AdminShell({ active, title, subtitle, badge, children }) {
               Logout
             </Link>
           </nav>
-          <div className="mt-6 min-w-0 md:mt-0">{children}</div>
+          <main id="main" className="mt-6 min-w-0 md:mt-0">{children}</main>
         </div>
       </div>
     </div>
