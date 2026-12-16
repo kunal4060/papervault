@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import Icon from "./Icon.jsx";
 import BrandLogo from "./BrandLogo.jsx";
-import HeroScene from "./3d/HeroScene.jsx";
+// Lazy: three.js loads after first paint, not in the initial bundle graph.
+const HeroScene = lazy(() => import("./3d/HeroScene.jsx"));
 import Card3D from "./3d/Card3D.jsx";
 import { FloatingRing, FloatingFrame, DepthLayer } from "./3d/FloatingSpace.jsx";
 
@@ -46,7 +47,7 @@ function ArchiveStack() {
           {/* Primary Monochromatic Index Card */}
           <div className="metallic-card relative rounded-2xl p-6 shadow-[0_36px_80px_-24px_rgba(0,0,0,0.95)]">
             <div className="flex items-center justify-between border-b border-[#2A2A2A] pb-3.5">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-[#888888]">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-[#A3A3A3]">
                 VAULT INDEX // 01
               </span>
               <span className="h-2 w-2 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.9)]" />
@@ -57,7 +58,7 @@ function ArchiveStack() {
                 <p className="font-display text-[28px] font-extrabold tracking-tight text-white">
                   CSE3002
                 </p>
-                <span className="font-mono text-[10px] text-[#555555]">
+                <span className="font-mono text-[10px] text-[#9A9A9A]">
                   CORE // 4 CR
                 </span>
               </div>
@@ -72,7 +73,7 @@ function ArchiveStack() {
                   key={e}
                   className="flex items-center justify-between font-mono text-[11px]"
                 >
-                  <span className="text-[#888888]">
+                  <span className="text-[#A3A3A3]">
                     {e} &middot; {y}
                   </span>
                   <span className="font-semibold text-white">{n} papers</span>
@@ -109,7 +110,9 @@ export default function SearchHero({ onSearch }) {
   return (
     <section className="relative overflow-hidden border-b border-hairline bg-canvas">
       {/* 3D WebGL Hero Canvas Layer */}
-      <HeroScene />
+      <Suspense fallback={null}>
+        <HeroScene />
+      </Suspense>
 
       {/* Atmospheric deep space lighting */}
       <div
@@ -145,18 +148,18 @@ export default function SearchHero({ onSearch }) {
 
             {/* Monolithic Search Interface */}
             <form
-              className="mt-8 flex max-w-2xl items-center gap-2 rounded-2xl border border-hairline bg-[#111111]/90 p-2 pl-3 backdrop-blur-xl sm:pl-4 transition-all duration-300 focus-within:border-white focus-within:shadow-[0_12px_44px_rgba(255,255,255,0.09)]"
+              className="mt-8 flex max-w-2xl items-center gap-2 rounded-2xl border border-hairline bg-[#111111]/90 p-2 pl-3 backdrop-blur-xl sm:pl-4 transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 focus-within:border-white focus-within:shadow-[0_12px_44px_rgba(255,255,255,0.09)]"
               onSubmit={(e) => {
                 e.preventDefault();
                 onSearch?.(q, exam);
               }}
             >
-              <Icon name="search" size={20} className="shrink-0 text-[#888888]" />
+              <Icon name="search" size={20} className="shrink-0 text-[#A3A3A3]" />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Enter course code… e.g. CSE3002 or MAT2001"
-                className="min-h-[44px] w-full min-w-0 flex-1 bg-transparent font-mono text-[15px] text-white outline-none placeholder:text-[#888888] md:min-h-[50px] md:text-base"
+                className="min-h-[44px] w-full min-w-0 flex-1 bg-transparent font-mono text-[15px] text-white outline-none placeholder:text-[#A3A3A3] md:min-h-[50px] md:text-base"
                 aria-label="Search papers by course code"
               />
               <button
@@ -169,18 +172,19 @@ export default function SearchHero({ onSearch }) {
 
             {/* Filter Chips with Spatial Interaction */}
             <div className="rail mt-4 flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
-              <span className="mr-1 hidden font-mono text-[11px] uppercase tracking-wider text-[#888888] md:inline-block">
+              <span className="mr-1 hidden font-mono text-[11px] uppercase tracking-wider text-[#A3A3A3] md:inline-block">
                 Exam:
               </span>
               {chips.map((c) => (
                 <button
                   key={c}
                   type="button"
+                  aria-pressed={exam === c}
                   onClick={() => setExam(c)}
-                  className={`group relative inline-flex min-h-[42px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
+                  className={`group relative inline-flex min-h-[42px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 active:scale-95 ${
                     exam === c
                       ? "border-white bg-white text-black shadow-[0_4px_20px_rgba(255,255,255,0.3)] -translate-y-0.5 scale-[1.04]"
-                      : "border-[#262626] bg-[#111111]/80 text-[#888888] hover:border-[#555555] hover:text-white hover:bg-[#161616]"
+                      : "border-[#262626] bg-[#111111]/80 text-[#A3A3A3] hover:border-[#555555] hover:text-white hover:bg-[#161616]"
                   }`}
                 >
                   {exam === c && (

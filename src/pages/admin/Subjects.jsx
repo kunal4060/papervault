@@ -8,7 +8,7 @@
  *
  * collection("subjects"): addDoc for new, updateDoc for activate/deactivate.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell, CodeChip } from "./adminUi.jsx";
 import {
   Button,
@@ -42,8 +42,10 @@ export default function Subjects() {
   const [error, setError] = useState("");
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const savingRef = useRef(false);
+  const togglingRef = useRef(new Set());
 
-  const load = async () => {
+  const load = async (isCancelled = () => false) => {
     setLoading(true);
     setError("");
     try {
@@ -51,27 +53,36 @@ export default function Subjects() {
         getAllSubjects(),
         getAllPapers(),
       ]);
+      if (isCancelled()) return;
       const counts = {};
       papers.forEach((p) => {
         if (p.subjectId) counts[p.subjectId] = (counts[p.subjectId] ?? 0) + 1;
       });
       setRows(subjects.map((s) => ({ ...s, paperCount: counts[s.id] ?? 0 })));
     } catch (e) {
-      setError(
-        e?.message ? `Failed to load subjects: ${e.message}` : "Failed to load subjects."
-      );
+      if (!isCancelled()) {
+        setError(
+          e?.message ? `Failed to load subjects: ${e.message}` : "Failed to load subjects."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!isCancelled()) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    let cancelled = false;
+    load(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const toggleActive = async (id) => {
     const row = rows.find((r) => r.id === id);
-    if (!row) return;
+    if (!row || togglingRef.current.has(id)) return;
+    togglingRef.current.add(id);
     setToggling(id);
     setError("");
     try {
@@ -80,15 +91,18 @@ export default function Subjects() {
         rs.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
       );
     } catch (e) {
+      console.error("[Subjects] status toggle failed:", e);
       setError(
         e?.message ? `Failed to update status: ${e.message}` : "Failed to update status."
       );
     } finally {
+      togglingRef.current.delete(id);
       setToggling(null);
     }
   };
 
   const addSubject = async () => {
+    if (savingRef.current) return;
     const name = form.name.trim();
     const code = form.code.trim().toUpperCase();
     const codes = form.codes
@@ -100,13 +114,22 @@ export default function Subjects() {
       return;
     }
     if (!codes.includes(code)) codes.unshift(code);
-    if (rows.some((r) => (r.codes ?? []).some((c) => codes.includes(c)))) {
-      setError("This course code is already registered to an existing subject.");
-      return;
-    }
+    savingRef.current = true;
     setSaving(true);
     setError("");
     try {
+      // Fresh duplicate check (not page-load rows) so a retry / a
+      // subject created elsewhere can't produce a duplicate code.
+      const fresh = await getAllSubjects();
+      if (
+        fresh.some((r) =>
+          [r.code, ...(r.codes ?? [])].some((c) => codes.includes(c))
+        )
+      ) {
+        await load();
+        setError("This course code is already registered to an existing subject.");
+        return;
+      }
       await createSubject({
         name,
         code,
@@ -117,10 +140,12 @@ export default function Subjects() {
       setForm({ name: "", code: "", codes: "", program: PROGRAMS[0], semester: "1" });
       await load();
     } catch (e) {
+      console.error("[Subjects] add subject failed:", e);
       setError(
         e?.message ? `Failed to add subject: ${e.message}` : "Failed to add subject."
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { probeWebGL, releaseRenderer } from "./webgl.js";
 
 /**
  * Creates an ultra-crisp, high-fidelity monochromatic examination paper texture.
@@ -168,21 +169,11 @@ function createDocumentTexture(title, code, exam, slot = "A1+TA1") {
   return texture;
 }
 
-function checkWebGL() {
-  if (typeof window === "undefined") return false;
-  try {
-    const canvas = document.createElement("canvas");
-    return Boolean(
-      canvas.getContext("webgl") || canvas.getContext("experimental-webgl")
-    );
-  } catch {
-    return false;
-  }
-}
+
 
 export default function HeroScene() {
   const mountRef = useRef(null);
-  const [webglSupported] = useState(checkWebGL);
+  const [webglSupported] = useState(probeWebGL);
 
   useEffect(() => {
     if (!webglSupported) return;
@@ -194,8 +185,10 @@ export default function HeroScene() {
     ).matches;
 
     // --- THREE.JS SETUP ---
-    const width = container.clientWidth;
-    const height = container.clientHeight;
+    // Guard zero-size mounts (hidden tab / collapsed container): aspect
+    // would be NaN and the canvas 0x0; resize handler fixes real size.
+    const width = Math.max(container.clientWidth, 1);
+    const height = Math.max(container.clientHeight, 1);
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x050505, 0.038);
@@ -283,6 +276,7 @@ export default function HeroScene() {
 
     const paperMeshes = [];
     const texturesToDispose = [];
+    const paperMaterials = [];
 
     papersData.forEach((item) => {
       const tex = createDocumentTexture(item.title, item.code, item.exam, item.slot);
@@ -295,6 +289,7 @@ export default function HeroScene() {
         side: THREE.DoubleSide,
       });
 
+      paperMaterials.push(paperMat);
       const mesh = new THREE.Mesh(paperGeom, paperMat);
       mesh.position.set(item.x, item.y, item.z);
       mesh.rotation.x = item.rx;
@@ -359,6 +354,7 @@ export default function HeroScene() {
     const handlePointerMove = (e) => {
       if (prefersReducedMotion) return;
       const rect = container.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       pointer.targetX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.targetY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     };
@@ -375,6 +371,11 @@ export default function HeroScene() {
       (entries) => {
         entries.forEach((entry) => {
           isVisible = entry.isIntersecting;
+          // Reduced motion: one static frame, never a render loop.
+          if (isVisible && prefersReducedMotion) {
+            renderer.render(scene, camera);
+            return;
+          }
           if (isVisible && !animId) {
             lastTime = performance.now();
             animId = requestAnimationFrame(renderLoop);
@@ -429,15 +430,21 @@ export default function HeroScene() {
       animId = requestAnimationFrame(renderLoop);
     };
 
-    animId = requestAnimationFrame(renderLoop);
+    if (prefersReducedMotion) {
+      renderer.render(scene, camera);
+    } else {
+      animId = requestAnimationFrame(renderLoop);
+    }
 
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
+      if (!w || !h) return; // zero-size: keep last good aspect/size
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (prefersReducedMotion) renderer.render(scene, camera);
     };
     window.addEventListener("resize", handleResize);
 
@@ -449,6 +456,7 @@ export default function HeroScene() {
       window.removeEventListener("resize", handleResize);
 
       texturesToDispose.forEach((t) => t.dispose());
+      paperMaterials.forEach((m) => m.dispose());
       paperGeom.dispose();
       orbitalRingGeom.dispose();
       orbitalRingMat.dispose();
@@ -456,11 +464,8 @@ export default function HeroScene() {
       innerRingMat.dispose();
       particleGeom.dispose();
       particleMat.dispose();
-      renderer.dispose();
-
-      if (renderer.domElement && renderer.domElement.parentNode) {
-        renderer.domElement.parentNode.removeChild(renderer.domElement);
-      }
+      scene.clear();
+      releaseRenderer(renderer);
     };
   }, [webglSupported]);
 

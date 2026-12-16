@@ -20,7 +20,8 @@ import { getChatRooms } from "../firebase/db.js";
 /* ------------------------------------------------------------------ */
 const URL_RE = /((?:https?:\/\/|www\.)[^\s<>"')\]]+)/gi;
 
-function linkify(text) {
+function linkify(rawText) {
+  const text = typeof rawText === "string" ? rawText : String(rawText ?? "");
   const parts = [];
   let last = 0;
   let m;
@@ -62,7 +63,8 @@ function fmtTime(v) {
   }
 }
 
-function initials(name = "?") {
+function initials(rawName = "?") {
+  const name = typeof rawName === "string" && rawName.trim() ? rawName : "?";
   return name
     .split(/\s+/)
     .slice(0, 2)
@@ -90,7 +92,7 @@ function MessageBubble({ msg, isOwn, onDelete }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="truncate text-[13px] font-semibold text-text">
-            {msg.name}
+            {typeof msg.name === "string" && msg.name ? msg.name : "Student"}
           </span>
           <span className="shrink-0 font-mono text-[10px] text-text-dim">
             {fmtTime(msg.createdAt)}
@@ -114,37 +116,74 @@ function MessageBubble({ msg, isOwn, onDelete }) {
   );
 }
 
+const MAX_MESSAGE_LENGTH = 1000;
+
 export default function Chat() {
-  const { user, loading: authLoading, signIn } = useAuth();
+  const { user, loading: authLoading, signIn, authError } = useAuth();
   const [roomId, setRoomId] = useState("lobby");
   const [rooms, setRooms] = useState([]);
-  const { messages, loading, sendMessage, deleteMessage } = useChat(roomId);
+  const [roomsError, setRoomsError] = useState(false);
+  const [roomsReloadKey, setRoomsReloadKey] = useState(0);
+  const { messages, loading, error: chatError, sendMessage, deleteMessage } = useChat(roomId);
 
-  const [draft, setDraft] = useState("");
+  // Drafts are kept per room, so switching rooms never carries text into
+  // (or sends it to) the wrong room.
+  const [drafts, setDrafts] = useState({});
+  const draft = drafts[roomId] ?? "";
+  const setDraft = (value) =>
+    setDrafts((prev) => ({ ...prev, [roomId]: value }));
   const [sending, setSending] = useState(false);
+  const [composerError, setComposerError] = useState("");
+  const [deletingIds, setDeletingIds] = useState(() => new Set());
 
   const bottomRef = useRef(null);
 
   // load rooms: lobby + one per active subject (live Firestore)
   useEffect(() => {
     let cancelled = false;
+    setRoomsError(false);
     (async () => {
       try {
         const list = await getChatRooms();
         if (cancelled) return;
-        setRooms(list);
+        const safeList = Array.isArray(list) ? list : [];
+        setRooms(safeList);
         // keep selection valid when the list arrives
         setRoomId((cur) =>
-          list.some((r) => r.id === cur) ? cur : (list[0]?.id ?? "lobby")
+          safeList.some((r) => r.id === cur) ? cur : (safeList[0]?.id ?? "lobby")
         );
       } catch (err) {
         console.error("[Chat] rooms load failed:", err);
+        if (!cancelled) setRoomsError(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [roomsReloadKey]);
+
+  // Clear transient composer errors when switching rooms.
+  useEffect(() => {
+    setComposerError("");
+  }, [roomId]);
+
+  const safeSignIn = () => {
+    setComposerError("");
+    try {
+      Promise.resolve(signIn()).catch(() =>
+        setComposerError("Sign-in failed. Please try again.")
+      );
+    } catch {
+      setComposerError("Sign-in failed. Please try again.");
+    }
+  };
+
+  // Resubscribe to messages by cycling the room id through the hook.
+  const retryMessages = () => {
+    const cur = roomId || "lobby";
+    setRoomId("");
+    setTimeout(() => setRoomId(cur), 50);
+  };
 
   // Firestore already orders by createdAt asc; copy defensively.
   const allVisible = useMemo(() => [...messages], [messages]);
@@ -160,24 +199,46 @@ export default function Chat() {
 
   async function handleSend() {
     if (!user || sending) return;
-    const text = draft.trim();
+    const sentRoom = roomId;
+    const sentDraft = draft;
+    const text = sentDraft.trim();
     if (!text) return;
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      setComposerError(`Messages are limited to ${MAX_MESSAGE_LENGTH} characters.`);
+      return;
+    }
+    setComposerError("");
     setSending(true);
     try {
+      // sendMessage is bound to the room selected at click time.
       await sendMessage(text, user);
-      setDraft("");
+      // Clear only the sent room's draft, and only if the user hasn't
+      // typed a newer draft there while the send was in flight.
+      setDrafts((prev) =>
+        prev[sentRoom] === sentDraft ? { ...prev, [sentRoom]: "" } : prev
+      );
     } catch (err) {
       console.error("[Chat] send failed:", err);
+      setComposerError("Couldn't send your message. Check your connection and try again.");
     } finally {
       setSending(false);
     }
   }
 
   async function handleDelete(id) {
+    if (deletingIds.has(id)) return;
+    setDeletingIds((prev) => new Set(prev).add(id));
     try {
       await deleteMessage(id);
     } catch (err) {
       console.error("[Chat] delete failed:", err);
+      setComposerError("Couldn't delete that message. Please try again.");
+    } finally {
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   }
 
@@ -198,11 +259,27 @@ export default function Chat() {
         </span>
       </div>
 
+      {roomsError && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brick/30 bg-brick/5 px-4 py-3" role="alert">
+          <p className="text-sm font-medium text-brick">
+            Couldn't load chat rooms. Check your connection and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => setRoomsReloadKey((k) => k + 1)}
+            className="inline-flex min-h-[44px] items-center rounded-lg bg-accent px-4 text-sm font-semibold text-canvas"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* room rail (mobile) */}
       <div className="rail -mx-4 mb-3 flex gap-2 overflow-x-auto px-4 lg:hidden">
         {rooms.map((r) => (
           <button
             key={r.id}
+            aria-pressed={roomId === r.id}
             onClick={() => setRoomId(r.id)}
             className={`min-h-[44px] shrink-0 rounded-full border px-4 text-sm font-medium transition-colors ${
               roomId === r.id
@@ -222,6 +299,7 @@ export default function Chat() {
           {rooms.map((r) => (
             <button
               key={r.id}
+              aria-pressed={roomId === r.id}
               onClick={() => setRoomId(r.id)}
               className={`group flex min-h-[48px] items-center gap-2.5 rounded-xl border px-3 text-left text-sm transition-all duration-200 ${
                 roomId === r.id
@@ -235,7 +313,7 @@ export default function Chat() {
                 {r.id === "lobby" ? (
                   <Icon name="spark" size={14} />
                 ) : (
-                  r.name.trim()[0]
+                  (typeof r.name === "string" && r.name.trim() ? r.name.trim()[0] : "?")
                 )}
               </span>
               <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
@@ -258,7 +336,7 @@ export default function Chat() {
           <div className="flex items-center justify-between border-b border-hairline px-4 py-3 lg:px-5 lg:py-3.5">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-semibold text-text">
-                {activeRoom?.name}
+                {activeRoom?.name ?? "Chat"}
               </h2>
               <p className="micro text-[10px]">
                 {roomId === "lobby"
@@ -266,10 +344,22 @@ export default function Chat() {
                   : "Subject room"}
               </p>
             </div>
-            <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-hairline px-2.5 py-1 font-mono text-[10px] text-moss">
-              <span className="h-1.5 w-1.5 rounded-full bg-moss" />
-              live
-            </span>
+            {chatError ? (
+              <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-brick/40 px-2.5 py-1 font-mono text-[10px] text-brick">
+                <span className="h-1.5 w-1.5 rounded-full bg-brick" />
+                offline
+              </span>
+            ) : loading ? (
+              <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-hairline px-2.5 py-1 font-mono text-[10px] text-text-dim">
+                <span className="h-1.5 w-1.5 rounded-full bg-text-dim" />
+                connecting
+              </span>
+            ) : (
+              <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-hairline px-2.5 py-1 font-mono text-[10px] text-moss">
+                <span className="h-1.5 w-1.5 rounded-full bg-moss" />
+                live
+              </span>
+            )}
           </div>
 
           <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 lg:px-6 lg:py-6">
@@ -285,11 +375,28 @@ export default function Chat() {
                   </div>
                 ))}
               </div>
+            ) : chatError && allVisible.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+                <Icon name="close" size={28} className="text-brick" />
+                <p className="text-sm font-medium text-text">
+                  Couldn't load messages
+                </p>
+                <p className="max-w-[260px] text-xs text-text-dim">
+                  The chat connection failed. Check your connection and try again.
+                </p>
+                <button
+                  type="button"
+                  onClick={retryMessages}
+                  className="mt-2 inline-flex min-h-[44px] items-center rounded-lg bg-accent px-5 text-sm font-semibold text-canvas"
+                >
+                  Retry
+                </button>
+              </div>
             ) : allVisible.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
                 <Icon name="spark" size={28} className="text-text-dim" />
                 <p className="text-sm font-medium text-text">
-                  No messages yet in {activeRoom?.name}
+                  No messages yet{activeRoom?.name ? ` in ${activeRoom.name}` : ""}
                 </p>
                 <p className="max-w-[240px] text-xs text-text-dim">
                   {user
@@ -298,14 +405,30 @@ export default function Chat() {
                 </p>
               </div>
             ) : (
-              allVisible.map((m) => (
+              <>
+                {chatError && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brick/30 bg-brick/5 px-4 py-3" role="alert">
+                    <p className="text-sm font-medium text-brick">
+                      Connection lost — showing earlier messages.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={retryMessages}
+                      className="inline-flex min-h-[44px] items-center rounded-lg bg-accent px-4 text-sm font-semibold text-canvas"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+                {allVisible.map((m) => (
                 <MessageBubble
                   key={m.id}
                   msg={m}
                   isOwn={!!user && m.uid === user.uid}
                   onDelete={handleDelete}
                 />
-              ))
+                ))}
+              </>
             )}
             <div ref={bottomRef} />
           </div>
@@ -317,9 +440,15 @@ export default function Chat() {
             </div>
           ) : user ? (
             <div className="border-t border-hairline p-3 lg:p-4">
+              {(composerError || authError) && (
+                <p className="mb-2 text-xs font-medium text-brick" role="alert">
+                  {composerError || "Sign-in failed. Please try again."}
+                </p>
+              )}
               <div className="flex items-center gap-2">
                 <input
                   value={draft}
+                  maxLength={MAX_MESSAGE_LENGTH}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
@@ -339,6 +468,12 @@ export default function Chat() {
                   <Icon name="send" size={18} />
                 </button>
               </div>
+              {draft.length >= MAX_MESSAGE_LENGTH - 100 && (
+                <p className={`mt-1.5 text-right font-mono text-[11px] ${draft.length >= MAX_MESSAGE_LENGTH ? "font-semibold text-brick" : "text-text-dim"}`}>
+                  {draft.length}/{MAX_MESSAGE_LENGTH}
+                  {draft.length >= MAX_MESSAGE_LENGTH ? " — character limit reached" : ""}
+                </p>
+              )}
             </div>
           ) : (
             <div className="border-t border-hairline p-4">
@@ -349,8 +484,13 @@ export default function Chat() {
                 <p className="text-xs text-text-dim">
                   Ask questions, collaborate on coursework, and share papers with classmates.
                 </p>
+                {(composerError || authError) && (
+                  <p className="text-xs font-medium text-brick" role="alert">
+                    {composerError || "Sign-in failed. Please try again."}
+                  </p>
+                )}
                 <button
-                  onClick={() => signIn()}
+                  onClick={safeSignIn}
                   className="mt-1 inline-flex min-h-[44px] items-center rounded-lg bg-accent px-5 text-sm font-semibold text-canvas"
                 >
                   Sign In with Google

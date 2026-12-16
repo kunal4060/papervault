@@ -36,7 +36,11 @@ function formatCompact(n) {
 
 function readBookmarks() {
   try {
-    return JSON.parse(localStorage.getItem(BOOKMARK_KEY) ?? "[]");
+    const parsed = JSON.parse(localStorage.getItem(BOOKMARK_KEY) ?? "[]");
+    // Corrupted/foreign value (object, string, …) must not crash .includes/.filter
+    return Array.isArray(parsed)
+      ? parsed.filter((id) => typeof id === "string")
+      : [];
   } catch {
     return [];
   }
@@ -93,9 +97,15 @@ function ActionButton({ href, onClick, primary = false, disabled = false, childr
 /* ------------------------------------------------------------------ */
 
 function AiAnalysisPanel({ analysis }) {
-  if (!analysis?.topics?.length) return null;
+  if (!Array.isArray(analysis?.topics) || analysis.topics.length === 0) return null;
 
-  const topics = [...analysis.topics].sort((a, b) => b.percentage - a.percentage);
+  const pct = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+  };
+  const topics = [...analysis.topics]
+    .filter((t) => t && typeof t === "object")
+    .sort((a, b) => pct(b.percentage) - pct(a.percentage));
   const marks = Object.entries(analysis.patterns?.marks ?? {}).sort(
     (a, b) => Number(b[0]) - Number(a[0])
   );
@@ -122,7 +132,7 @@ function AiAnalysisPanel({ analysis }) {
                 {t.moduleTitle}
               </p>
               <p className="shrink-0 font-mono text-[13px] font-bold text-white">
-                {t.percentage}
+                {pct(t.percentage)}
                 <span className="font-medium text-text-dim">%</span>
               </p>
             </div>
@@ -131,12 +141,12 @@ function AiAnalysisPanel({ analysis }) {
                 className={`h-full rounded-full transition-all duration-500 ${
                   i === 0 ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.4)]" : "bg-text-muted/60"
                 }`}
-                style={{ width: `${Math.min(100, t.percentage)}%` }}
+                style={{ width: `${pct(t.percentage)}%` }}
               />
             </div>
             <div className="mt-1 flex items-center justify-between gap-2">
               <p className="font-mono text-[11px] text-text-dim">
-                {(t.questionNumbers || []).join(" · ")}
+                {(Array.isArray(t.questionNumbers) ? t.questionNumbers : []).join(" · ")}
               </p>
               <p className="shrink-0 text-[11px] text-text-dim">
                 {t.questionCount} question{t.questionCount === 1 ? "" : "s"}
@@ -168,7 +178,7 @@ function AiAnalysisPanel({ analysis }) {
         <div>
           <p className="micro mb-2">Question types</p>
           <div className="flex flex-wrap gap-1.5">
-            {(analysis.patterns?.types ?? []).map((type) => (
+            {(Array.isArray(analysis.patterns?.types) ? analysis.patterns.types : []).map((type) => (
               <span
                 key={type}
                 className="inline-flex items-center rounded-full border border-hairline px-2.5 py-1 text-[11px] text-text-dim"
@@ -219,9 +229,10 @@ function AiSummaryGenerator({ paper }) {
   const [error, setError] = useState(null);
 
   // Don't show if pre-computed analysis exists
-  if (paper?.aiAnalysis?.topics?.length) return null;
+  if (Array.isArray(paper?.aiAnalysis?.topics) && paper.aiAnalysis.topics.length) return null;
 
   async function generate() {
+    if (loading) return;
     setLoading(true);
     setError(null);
     try {
@@ -316,10 +327,11 @@ function ReportPanel({ paperId, onClose }) {
   const [reason, setReason] = useState("wrong-subject");
   const [details, setDetails] = useState("");
   const [state, setState] = useState("idle"); // idle | sending | done | error | signing-in
+  const [signInError, setSignInError] = useState("");
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!user) return;
+    if (!user || state === "sending") return;
     setState("sending");
     try {
       await submitReport({
@@ -373,15 +385,23 @@ function ReportPanel({ paperId, onClose }) {
           <p className="text-sm text-text-dim">
             Sign in is required to submit an issue report.
           </p>
+          {signInError && (
+            <p className="mt-2 text-[13px] font-medium text-brick" role="alert">
+              {signInError}
+            </p>
+          )}
           <button
             type="button"
             disabled={state === "signing-in"}
             onClick={async () => {
               setState("signing-in");
+              setSignInError("");
               try {
                 await signIn();
+                setState("idle");
               } catch {
                 setState("idle");
+                setSignInError("Sign-in failed. Please try again.");
               }
             }}
             className="mt-3 inline-flex min-h-[44px] items-center rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas disabled:opacity-60"
@@ -456,6 +476,9 @@ export default function PaperDetail({ paperId }) {
   // remount hota hai, phir bhi effect paperId pe re-run hota hai.
   const [paper, setPaper] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [viewerError, setViewerError] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
   const viewerRef = useRef(null);
@@ -463,6 +486,8 @@ export default function PaperDetail({ paperId }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadError(false);
+    setViewerError(false);
     getPaper(paperId)
       .then((p) => {
         if (!cancelled) {
@@ -473,13 +498,14 @@ export default function PaperDetail({ paperId }) {
       .catch(() => {
         if (!cancelled) {
           setPaper(null);
+          setLoadError(true);
           setLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [paperId]);
+  }, [paperId, reloadKey]);
 
   // Bookmark state paper load hone ke baad sync karo.
   useEffect(() => {
@@ -508,33 +534,38 @@ export default function PaperDetail({ paperId }) {
   }, [paper]);
 
   const [similar, setSimilar] = useState([]);
+  const [similarError, setSimilarError] = useState(false);
+  const [similarReloadKey, setSimilarReloadKey] = useState(0);
   useEffect(() => {
     if (!paper) {
       setSimilar([]);
+      setSimilarError(false);
       return;
     }
     let cancelled = false;
+    setSimilarError(false);
     getPapers(paper.subjectId)
       .then((rows) => {
         if (!cancelled) {
           setSimilar(
-            rows
+            (Array.isArray(rows) ? rows : [])
               .filter((p) => p.id !== paper.id)
               .sort(
                 (a, b) =>
-                  b.year - a.year || (b.downloads ?? 0) - (a.downloads ?? 0)
+                  (Number(b.year) || 0) - (Number(a.year) || 0) ||
+                  (b.downloads ?? 0) - (a.downloads ?? 0)
               )
               .slice(0, 4)
           );
         }
       })
       .catch(() => {
-        /* similar fail → section hide */
+        if (!cancelled) setSimilarError(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [paper]);
+  }, [paper, similarReloadKey]);
 
   function toggleBookmark() {
     if (!paper) return;
@@ -580,7 +611,7 @@ export default function PaperDetail({ paperId }) {
       <main className="mx-auto max-w-6xl px-4 pb-16 md:pb-24 lg:max-w-7xl xl:max-w-[1400px]">
         <div className="pt-6">
           <Link
-            to={subject ? `/papers/${subject.id}` : "/papers"}
+            to={subject ? `/papers/${encodeURIComponent(subject.id)}` : "/papers"}
             className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-text-dim hover:text-text"
           >
             <Icon name="chevR" size={16} className="rotate-180" />
@@ -590,6 +621,22 @@ export default function PaperDetail({ paperId }) {
 
         {loading ? (
           <p className="pt-10 text-sm text-text-dim">Loading paper details…</p>
+        ) : loadError ? (
+          <div className="mt-4 rounded-xl border border-hairline bg-surface p-8 text-center">
+            <p className="font-display text-lg font-bold text-text">
+              Couldn't Load This Paper
+            </p>
+            <p className="mt-1 text-sm text-text-dim">
+              Something went wrong while fetching this document. Check your connection and try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas"
+            >
+              Retry
+            </button>
+          </div>
         ) : !paper ? (
           <div className="mt-4 rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
@@ -652,7 +699,7 @@ export default function PaperDetail({ paperId }) {
                 <div className="metallic-card rounded-2xl p-4 md:p-5">
                   <p className="micro mb-3 hidden lg:block">Actions</p>
                   <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
-                    <ActionButton onClick={scrollToViewer} label="Preview">
+                    <ActionButton onClick={scrollToViewer} disabled={!fileUrl} label="Preview">
                       <Icon name="eye" size={17} />
                     </ActionButton>
                     <ActionButton
@@ -759,43 +806,84 @@ export default function PaperDetail({ paperId }) {
               <div
                 ref={viewerRef}
                 className="mt-5 scroll-mt-20 overflow-hidden rounded-xl border border-hairline bg-surface md:mt-8 lg:mt-0"
-              >                {fileUrl ? (
-                  <object
-                    data={fileUrl}
-                    type="application/pdf"
-                    className="h-[70dvh] min-h-[320px] w-full bg-canvas sm:min-h-[420px] md:h-[78dvh]"
-                    aria-label={`${paper.fileName} PDF preview`}
-                  >
-                    <div className="p-8 text-center md:p-12">
-                      <Icon name="file" size={40} className="mx-auto text-text-dim" />
-                      <p className="mt-3 font-display text-[16px] font-bold text-text md:text-lg">
-                        Unable to Display Preview
-                      </p>
-                      <p className="mt-1 break-all font-mono text-[12px] text-text-dim">
-                        {paper.fileName}
-                      </p>
-                      <a
-                        href={fileUrl}
-                        download={paper.fileName}
-                        onClick={() => {
-                          bumpDownloads(paper.id).catch(() => {});
-                        }}
-                        className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas md:mt-5 md:px-7"
-                      >
-                        <Icon name="download" size={16} />
-                        Download PDF
-                      </a>
+              >                {fileUrl && !viewerError ? (
+                  <>
+                    <object
+                      data={fileUrl}
+                      type="application/pdf"
+                      onError={() => setViewerError(true)}
+                      className="h-[70dvh] min-h-[320px] w-full bg-canvas sm:min-h-[420px] md:h-[78dvh]"
+                      aria-label={`${paper.fileName} PDF preview`}
+                    >
+                      <div className="p-8 text-center md:p-12">
+                        <Icon name="file" size={40} className="mx-auto text-text-dim" />
+                        <p className="mt-3 font-display text-[16px] font-bold text-text md:text-lg">
+                          Unable to Display Preview
+                        </p>
+                        <p className="mt-1 break-all font-mono text-[12px] text-text-dim">
+                          {paper.fileName}
+                        </p>
+                      </div>
+                    </object>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-2.5">
+                      <p className="text-xs text-text-dim">Preview not loading?</p>
+                      <div className="flex gap-4">
+                        <a
+                          href={fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-accent"
+                        >
+                          <Icon name="eye" size={15} />
+                          Open PDF
+                        </a>
+                        <a
+                          href={fileUrl}
+                          download={typeof paper.fileName === "string" ? paper.fileName : true}
+                          onClick={() => {
+                            bumpDownloads(paper.id).catch(() => {});
+                          }}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-accent"
+                        >
+                          <Icon name="download" size={15} />
+                          Download
+                        </a>
+                      </div>
                     </div>
-                  </object>
+                  </>
                 ) : (
                   <div className="p-8 text-center md:p-12">
                     <Icon name="file" size={40} className="mx-auto text-text-dim" />
                     <p className="mt-3 font-display text-[16px] font-bold text-text md:text-lg">
-                      PDF Document Unavailable
+                      {fileUrl ? "Unable to Display Preview" : "PDF Document Unavailable"}
                     </p>
                     <p className="mt-1 break-all font-mono text-[12px] text-text-dim">
                       {paper.fileName}
                     </p>
+                    {fileUrl && (
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 md:mt-5">
+                        <a
+                          href={fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border border-hairline px-5 text-sm font-semibold text-text"
+                        >
+                          <Icon name="eye" size={16} />
+                          Open PDF
+                        </a>
+                        <a
+                          href={fileUrl}
+                          download={typeof paper.fileName === "string" ? paper.fileName : true}
+                          onClick={() => {
+                            bumpDownloads(paper.id).catch(() => {});
+                          }}
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas md:px-7"
+                        >
+                          <Icon name="download" size={16} />
+                          Download PDF
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -809,6 +897,22 @@ export default function PaperDetail({ paperId }) {
             </div>
 
             {/* Similar papers */}
+            {similarError && similar.length === 0 && (
+              <section className="mt-10 md:mt-14">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 py-3">
+                  <p className="text-sm text-text-dim">
+                    Couldn't load similar papers.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSimilarReloadKey((k) => k + 1)}
+                    className="inline-flex min-h-[44px] items-center rounded-[10px] border border-hairline px-4 text-sm font-semibold text-text"
+                  >
+                    Retry
+                  </button>
+                </div>
+              </section>
+            )}
             {similar.length > 0 && (
               <section className="mt-10 md:mt-14">
                 <p className="micro">Related Documents</p>

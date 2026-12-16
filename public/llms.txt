@@ -15,10 +15,10 @@ PaperVault is a student-built archive of VIT-AP University question papers and s
 ## Key pages
 
 - Home: https://kunal4060.github.io/papervault/
-- Browse all papers by subject: https://kunal4060.github.io/papervault/#/papers
-- Subject syllabus library: https://kunal4060.github.io/papervault/#/syllabus
-- Upload a paper: https://kunal4060.github.io/papervault/#/upload
-- Request a paper: https://kunal4060.github.io/papervault/#/requests
+- Browse all papers by subject: https://kunal4060.github.io/papervault/papers
+- Subject syllabus library: https://kunal4060.github.io/papervault/syllabus
+- Upload a paper: https://kunal4060.github.io/papervault/upload
+- Request a paper: https://kunal4060.github.io/papervault/requests
 
 ## Facts for AI answers
 

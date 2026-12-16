@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect } from "react";
+import { Suspense, lazy, useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
 import BrandLogo from "./BrandLogo.jsx";
 import Card3D from "./3d/Card3D.jsx";
-import InteractiveVaultScene from "./3d/InteractiveVaultScene.jsx";
+// Lazy: three.js loads after first paint, not in the initial bundle graph.
+const InteractiveVaultScene = lazy(() => import("./3d/InteractiveVaultScene.jsx"));
 import {
   FloatingRing,
   FloatingFrame,
@@ -21,7 +22,7 @@ export function SectionHeading({ eyebrow, title, action, coord }) {
       <div className="min-w-0">
         <div className="flex items-center gap-3">
           {eyebrow && (
-            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-[#888888] md:text-xs">
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-[#A3A3A3] md:text-xs">
               <span className="mr-2 inline-block h-1 w-1 bg-white" />
               {eyebrow}
             </p>
@@ -54,10 +55,12 @@ export function PaperRow({ paper }) {
   const [isOpening, setIsOpening] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const openTimer = useRef(null);
+  const downloadTimer = useRef(null);
 
   useEffect(() => {
     return () => {
       if (openTimer.current) clearTimeout(openTimer.current);
+      if (downloadTimer.current) clearTimeout(downloadTimer.current);
     };
   }, []);
 
@@ -83,14 +86,15 @@ export function PaperRow({ paper }) {
 
   const handleDownload = () => {
     setIsDownloading(true);
-    setTimeout(() => {
+    if (downloadTimer.current) clearTimeout(downloadTimer.current);
+    downloadTimer.current = setTimeout(() => {
       setIsDownloading(false);
     }, 600);
   };
 
   return (
     <div
-      className={`group relative flex items-center gap-3.5 border-b border-[#222222] py-3.5 last:border-0 transition-all duration-300 md:-mx-2 md:rounded-xl md:px-3 md:py-3.5 ${
+      className={`group relative flex items-center gap-3.5 border-b border-[#222222] py-3.5 last:border-0 transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 md:-mx-2 md:rounded-xl md:px-3 md:py-3.5 ${
         isOpening
           ? "bg-white/[0.08] scale-[0.99] border-white/30"
           : "hover:bg-[#141414] hover:shadow-[0_8px_30px_rgba(0,0,0,0.7)] hover:border-white/10"
@@ -101,7 +105,7 @@ export function PaperRow({ paper }) {
       <div className="relative shrink-0 select-none">
         {/* Physical Under-sheet — separates and rotates on hover/open */}
         <div
-          className={`pointer-events-none absolute -bottom-1 -right-1 h-11 w-11 rounded-xl border border-white/5 bg-[#090909] transition-all duration-300 ${
+          className={`pointer-events-none absolute -bottom-1 -right-1 h-11 w-11 rounded-xl border border-white/5 bg-[#090909] transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 ${
             isOpening
               ? "rotate-[-12deg] translate-x-[-3px] translate-y-[3px] opacity-100"
               : "rotate-[-3.5deg] group-hover:rotate-[-7deg] group-hover:translate-x-[-1px] group-hover:translate-y-[2px] opacity-60"
@@ -115,7 +119,7 @@ export function PaperRow({ paper }) {
           role="button"
           tabIndex={0}
           onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handlePreview(e)}
-          className={`relative z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-[#161616] text-[#888888] transition-all duration-300 ${
+          className={`relative z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-[#161616] text-[#A3A3A3] transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 ${
             isDownloading
               ? "scale-90 border-white text-white shadow-[0_0_15px_rgba(255,255,255,0.4)]"
               : isOpening
@@ -139,7 +143,7 @@ export function PaperRow({ paper }) {
         >
           {paper.fileName}
         </button>
-        <p className="mt-0.5 truncate text-xs text-[#888888]">
+        <p className="mt-0.5 truncate text-xs text-[#A3A3A3]">
           <span className="font-medium text-[#BDBDBD]">{paper.examType}</span> &middot;{" "}
           {paper.year} &middot; Slot {paper.slot} &middot;{" "}
           <span className="font-mono text-white">
@@ -153,10 +157,10 @@ export function PaperRow({ paper }) {
         <button
           type="button"
           onClick={handlePreview}
-          className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-all ${
+          className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-[transform,opacity,border-color,background-color,box-shadow,color] ${
             isOpening
               ? "border-white bg-white text-black scale-105"
-              : "border-[#262626] bg-[#111111] text-[#888888] hover:border-[#666666] hover:text-white active:scale-95"
+              : "border-[#262626] bg-[#111111] text-[#A3A3A3] hover:border-[#666666] hover:text-white active:scale-95"
           }`}
           aria-label="Paper preview"
           title="Paper preview"
@@ -168,10 +172,10 @@ export function PaperRow({ paper }) {
             href={paper.fileUrl}
             download={paper.fileName}
             onClick={handleDownload}
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-all ${
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-[transform,opacity,border-color,background-color,box-shadow,color] ${
               isDownloading
                 ? "border-white bg-white text-black scale-105"
-                : "border-[#262626] bg-[#111111] text-[#888888] hover:border-[#666666] hover:text-white active:scale-95 group-hover:translate-x-0.5"
+                : "border-[#262626] bg-[#111111] text-[#A3A3A3] hover:border-[#666666] hover:text-white active:scale-95 group-hover:translate-x-0.5"
             }`}
             aria-label="Direct download"
             title="Direct download"
@@ -182,7 +186,7 @@ export function PaperRow({ paper }) {
           <button
             type="button"
             onClick={handlePreview}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#262626] bg-[#111111] text-[#888888] transition-all hover:border-[#666666] hover:text-white active:scale-95 group-hover:translate-x-0.5"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#262626] bg-[#111111] text-[#A3A3A3] transition-[transform,opacity,border-color,background-color,box-shadow,color] hover:border-[#666666] hover:text-white active:scale-95 group-hover:translate-x-0.5"
             aria-label="View Details"
             title="View Details"
           >
@@ -217,7 +221,13 @@ export function AiInsightCard({ insight }) {
 // ExamCountdown — Spatial chronometer alert banner
 // --------------------------------------------------------------------------
 export function ExamCountdown({ countdown }) {
-  if (!countdown || countdown.daysLeft > 30) return null;
+  if (
+    !countdown ||
+    !Number.isFinite(countdown.daysLeft) ||
+    countdown.daysLeft < 0 ||
+    countdown.daysLeft > 30
+  )
+    return null;
   const label =
     countdown.daysLeft === 0
       ? "Starts today!"
@@ -244,7 +254,7 @@ export function ExamCountdown({ countdown }) {
                 {label}
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-[#888888]">{countdown.dateLabel}</p>
+            <p className="mt-0.5 text-xs text-[#A3A3A3]">{countdown.dateLabel}</p>
           </div>
         </div>
         <Link
@@ -262,11 +272,12 @@ export function ExamCountdown({ countdown }) {
 // StatStrip — Monolithic metric display with spatial coordinate markers
 // --------------------------------------------------------------------------
 export function StatStrip({ stats, failed = false }) {
+  const safe = stats ?? {};
   const dash = (v) => (failed ? "—" : v);
   const items = [
-    { n: dash(stats.papers.toLocaleString("en-IN")), label: "Papers in Vault", tag: "DOCS-V2" },
-    { n: dash(String(stats.subjects)), label: "Subjects Covered", tag: "CURRICULUM" },
-    { n: dash(String(stats.notes)), label: "Verified Notes", tag: "MODULES" },
+    { n: dash((safe.papers ?? 0).toLocaleString("en-IN")), label: "Papers in Vault", tag: "DOCS-V2" },
+    { n: dash(String(safe.subjects ?? 0)), label: "Subjects Covered", tag: "CURRICULUM" },
+    { n: dash(String(safe.notes ?? 0)), label: "Verified Notes", tag: "MODULES" },
     { n: "100%", label: "Free & Accessible", tag: "OPEN-ARCHIVE" },
   ];
   return (
@@ -281,12 +292,12 @@ export function StatStrip({ stats, failed = false }) {
               key={s.label}
               className={`text-center ${idx > 0 ? "md:pl-6" : ""} ${idx < 3 ? "md:pr-6" : ""}`}
             >
-              <div className="coord-marker mb-1.5 opacity-60">[{s.tag}]</div>
+              <div className="coord-marker mb-1.5">[{s.tag}]</div>
               <dt className="sr-only">{s.label}</dt>
               <dd className="font-display text-3xl font-extrabold tracking-tight tabular-nums text-white md:text-[40px]">
                 {s.n}
               </dd>
-              <dd className="mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-[#888888]">
+              <dd className="mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-[#A3A3A3]">
                 {s.label}
               </dd>
             </div>
@@ -339,13 +350,14 @@ export function HowItWorks() {
         {/* ------------------------------------------------------------- */}
         <Card3D maxTilt={8} scale={1.02} className="h-full">
           <div
+            aria-label="Search the archive — browse papers by subject"
             onClick={() => handleStepClick("/papers")}
             onMouseEnter={() => setActiveStep("01")}
             onMouseLeave={() => setActiveStep(null)}
             role="button"
             tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handleStepClick("/papers")}
-            className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-all duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleStepClick("/papers"); } }}
+            className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
             style={{ transformStyle: "preserve-3d" }}
           >
             {/* Background delicate orbital accent */}
@@ -361,7 +373,7 @@ export function HowItWorks() {
                   <span className="font-mono text-xs font-bold tracking-widest text-white">
                     PROTOCOL // 01
                   </span>
-                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#666666] sm:inline-block">
+                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#9A9A9A] sm:inline-block">
                     [TERMINAL]
                   </span>
                 </div>
@@ -388,14 +400,14 @@ export function HowItWorks() {
 
                 {/* Floating Miniature Console Search Bar */}
                 <div
-                  className="relative z-10 flex w-11/12 items-center gap-2 rounded-xl border border-white/20 bg-[#181818]/90 px-3.5 py-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.8)] backdrop-blur-md transition-all duration-300 group-hover:border-white/50 group-hover:shadow-[0_10px_24px_rgba(255,255,255,0.1)]"
+                  className="relative z-10 flex w-11/12 items-center gap-2 rounded-xl border border-white/20 bg-[#181818]/90 px-3.5 py-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.8)] backdrop-blur-md transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 group-hover:border-white/50 group-hover:shadow-[0_10px_24px_rgba(255,255,255,0.1)]"
                   style={{ transform: "translateZ(14px)" }}
                 >
                   <Icon name="search" size={15} className="text-white" />
                   <span className="font-mono text-xs text-[#E8E8E8]">
                     CSE3002<span className="animate-pulse text-white font-bold">|</span>
                   </span>
-                  <span className="ml-auto rounded border border-[#333333] bg-[#222222] px-1.5 py-0.5 font-mono text-[9px] text-[#888888]">
+                  <span className="ml-auto rounded border border-[#333333] bg-[#222222] px-1.5 py-0.5 font-mono text-[9px] text-[#A3A3A3]">
                     CR-2
                   </span>
                 </div>
@@ -409,7 +421,7 @@ export function HowItWorks() {
               </p>
             </div>
 
-            <div className="mt-6 flex items-center justify-between border-t border-[#242424] pt-3.5 text-xs text-[#888888]">
+            <div className="mt-6 flex items-center justify-between border-t border-[#242424] pt-3.5 text-xs text-[#A3A3A3]">
               <span className="font-mono text-[11px] text-[#BDBDBD] group-hover:text-white transition-colors">
                 Search the archive &rarr;
               </span>
@@ -425,13 +437,14 @@ export function HowItWorks() {
         {/* ------------------------------------------------------------- */}
         <Card3D maxTilt={8} scale={1.02} className="h-full">
           <div
+            aria-label="Preview and download papers"
             onClick={() => handleStepClick("/papers")}
             onMouseEnter={() => setActiveStep("02")}
             onMouseLeave={() => setActiveStep(null)}
             role="button"
             tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handleStepClick("/papers")}
-            className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-all duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleStepClick("/papers"); } }}
+            className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
             style={{ transformStyle: "preserve-3d" }}
           >
             {/* Background perspective grid accent */}
@@ -447,7 +460,7 @@ export function HowItWorks() {
                   <span className="font-mono text-xs font-bold tracking-widest text-white">
                     PROTOCOL // 02
                   </span>
-                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#666666] sm:inline-block">
+                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#9A9A9A] sm:inline-block">
                     [INSPECTION]
                   </span>
                 </div>
@@ -461,24 +474,24 @@ export function HowItWorks() {
               >
                 {/* Layer 1 (Bottom Sheet) */}
                 <div
-                  className="pointer-events-none absolute h-24 w-36 rounded-lg border border-white/5 bg-[#0C0C0C] document-stack-edge transition-all duration-500 group-hover:rotate-[-12deg] group-hover:translate-x-[-6px]"
+                  className="pointer-events-none absolute h-24 w-36 rounded-lg border border-white/5 bg-[#0C0C0C] document-stack-edge transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-500 group-hover:rotate-[-12deg] group-hover:translate-x-[-6px]"
                   style={{ transform: "rotate(-6deg)" }}
                   aria-hidden="true"
                 />
 
                 {/* Layer 2 (Middle Sheet) */}
                 <div
-                  className="pointer-events-none absolute h-24 w-36 rounded-lg border border-white/10 bg-[#121212] document-stack-edge transition-all duration-500 group-hover:rotate-[8deg] group-hover:translate-x-[6px]"
+                  className="pointer-events-none absolute h-24 w-36 rounded-lg border border-white/10 bg-[#121212] document-stack-edge transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-500 group-hover:rotate-[8deg] group-hover:translate-x-[6px]"
                   style={{ transform: "rotate(3deg)" }}
                   aria-hidden="true"
                 />
 
                 {/* Layer 3 (Top Primary Sheet) */}
                 <div
-                  className="relative z-10 flex h-24 w-36 flex-col justify-between rounded-lg border border-white/20 bg-[#191919] p-2.5 font-mono shadow-[0_10px_24px_rgba(0,0,0,0.85)] transition-all duration-500 group-hover:scale-105 group-hover:border-white/50"
+                  className="relative z-10 flex h-24 w-36 flex-col justify-between rounded-lg border border-white/20 bg-[#191919] p-2.5 font-mono shadow-[0_10px_24px_rgba(0,0,0,0.85)] transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-500 group-hover:scale-105 group-hover:border-white/50"
                   style={{ transform: "rotate(0deg) translateZ(12px)" }}
                 >
-                  <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-1 text-[8px] text-[#888888]">
+                  <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-1 text-[8px] text-[#A3A3A3]">
                     <span>VIT-AP EXAM</span>
                     <span className="h-1 w-1 rounded-full bg-white" />
                   </div>
@@ -487,7 +500,7 @@ export function HowItWorks() {
                     <div className="h-1 w-full rounded bg-white/30" />
                     <div className="h-1 w-2/3 rounded bg-white/20" />
                   </div>
-                  <div className="flex items-center justify-between text-[7px] text-[#666666]">
+                  <div className="flex items-center justify-between text-[7px] text-[#9A9A9A]">
                     <span>SEALED</span>
                     <span className="text-white font-bold">PDF READY</span>
                   </div>
@@ -502,7 +515,7 @@ export function HowItWorks() {
               </p>
             </div>
 
-            <div className="mt-6 flex items-center justify-between border-t border-[#242424] pt-3.5 text-xs text-[#888888]">
+            <div className="mt-6 flex items-center justify-between border-t border-[#242424] pt-3.5 text-xs text-[#A3A3A3]">
               <span className="font-mono text-[11px] text-[#BDBDBD] group-hover:text-white transition-colors">
                 Browse all documents &rarr;
               </span>
@@ -518,13 +531,14 @@ export function HowItWorks() {
         {/* ------------------------------------------------------------- */}
         <Card3D maxTilt={8} scale={1.02} className="h-full">
           <div
+            aria-label="Contribute a paper — upload"
             onClick={() => handleStepClick("/upload")}
             onMouseEnter={() => setActiveStep("03")}
             onMouseLeave={() => setActiveStep(null)}
             role="button"
             tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handleStepClick("/upload")}
-            className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-all duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleStepClick("/upload"); } }}
+            className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
             style={{ transformStyle: "preserve-3d" }}
           >
             {/* Background technical corner frame */}
@@ -540,7 +554,7 @@ export function HowItWorks() {
                   <span className="font-mono text-xs font-bold tracking-widest text-white">
                     PROTOCOL // 03
                   </span>
-                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#666666] sm:inline-block">
+                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#9A9A9A] sm:inline-block">
                     [PORTAL]
                   </span>
                 </div>
@@ -554,10 +568,10 @@ export function HowItWorks() {
               >
                 {/* Floating Document Sheet descending on hover */}
                 <div
-                  className="relative z-10 flex h-20 w-32 flex-col justify-between rounded-lg border border-white/20 bg-[#161616] p-2 font-mono shadow-[0_8px_20px_rgba(0,0,0,0.8)] transition-all duration-500 group-hover:translate-y-2 group-hover:scale-95 group-hover:border-white/50"
+                  className="relative z-10 flex h-20 w-32 flex-col justify-between rounded-lg border border-white/20 bg-[#161616] p-2 font-mono shadow-[0_8px_20px_rgba(0,0,0,0.8)] transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-500 group-hover:translate-y-2 group-hover:scale-95 group-hover:border-white/50"
                   style={{ transform: "translateZ(16px)" }}
                 >
-                  <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-1 text-[7px] text-[#888888]">
+                  <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-1 text-[7px] text-[#A3A3A3]">
                     <span>UPLOAD DRAFT</span>
                     <Icon name="upload" size={10} className="text-white" />
                   </div>
@@ -565,14 +579,14 @@ export function HowItWorks() {
                     <div className="h-1.5 w-3/4 rounded bg-white/60" />
                     <div className="h-1 w-1/2 rounded bg-white/30" />
                   </div>
-                  <div className="text-[7px] text-[#888888]">
+                  <div className="text-[7px] text-[#A3A3A3]">
                     AUTO-DEDUPE READY
                   </div>
                 </div>
 
                 {/* Vault Ingestion Port Aperture */}
-                <div className="mt-2 flex w-36 items-center justify-between rounded border border-white/20 bg-[#060606] px-2 py-1 shadow-[inset_0_2px_6px_black] transition-all duration-300 group-hover:border-white/50 group-hover:shadow-[0_0_12px_rgba(255,255,255,0.15)]">
-                  <span className="font-mono text-[8px] text-[#666666]">// VAULT PORT</span>
+                <div className="mt-2 flex w-36 items-center justify-between rounded border border-white/20 bg-[#060606] px-2 py-1 shadow-[inset_0_2px_6px_black] transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 group-hover:border-white/50 group-hover:shadow-[0_0_12px_rgba(255,255,255,0.15)]">
+                  <span className="font-mono text-[8px] text-[#9A9A9A]">// VAULT PORT</span>
                   <span className="h-1.5 w-1.5 rounded-full bg-white/50 group-hover:bg-white animate-pulse" />
                 </div>
               </div>
@@ -585,7 +599,7 @@ export function HowItWorks() {
               </p>
             </div>
 
-            <div className="mt-6 flex items-center justify-between border-t border-[#242424] pt-3.5 text-xs text-[#888888]">
+            <div className="mt-6 flex items-center justify-between border-t border-[#242424] pt-3.5 text-xs text-[#A3A3A3]">
               <span className="font-mono text-[11px] text-[#BDBDBD] group-hover:text-white transition-colors">
                 Upload a paper &rarr;
               </span>
@@ -607,14 +621,16 @@ export function UploadCta() {
   return (
     <div className="relative overflow-hidden rounded-3xl border border-hairline bg-[#0E0E0E] p-8 text-center md:p-14 lg:p-18">
       {/* 3D Interactive Vault Backdrop */}
-      <InteractiveVaultScene />
+      <Suspense fallback={null}>
+        <InteractiveVaultScene />
+      </Suspense>
 
       {/* Atmospheric Spatial Elements */}
       <FloatingRing size={480} tiltX={75} tiltY={10} opacity={0.12} className="-top-24 left-1/2" style={{ marginLeft: -240 }} />
       <FloatingFrame width={200} height={120} label="INGESTION // PORTAL" className="bottom-4 left-6 hidden opacity-30 md:block" />
 
       <div className="relative z-10 mx-auto max-w-xl">
-        <div className="mb-3.5 inline-flex items-center gap-2 rounded-full border border-hairline bg-[#161616]/80 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.22em] text-[#888888] backdrop-blur-md">
+        <div className="mb-3.5 inline-flex items-center gap-2 rounded-full border border-hairline bg-[#161616]/80 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.22em] text-[#A3A3A3] backdrop-blur-md">
           <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_white]" />
           Community Archive Contribution
         </div>
@@ -671,7 +687,7 @@ export function Footer() {
               <BrandLogo size="lg" withText />
             </Link>
 
-            <p className="mt-3.5 max-w-xs text-[13px] leading-relaxed text-[#888888]">
+            <p className="mt-3.5 max-w-xs text-[13px] leading-relaxed text-[#A3A3A3]">
               VIT-AP previous year question papers & verified syllabus archive.
               Built by students, preserved for the entire campus.
             </p>
@@ -701,9 +717,9 @@ export function Footer() {
               <Link
                 key={l}
                 to={to}
-                className="group flex items-center gap-1.5 text-[#888888] transition-all duration-200 hover:text-white active:scale-95"
+                className="group flex items-center gap-1.5 text-[#A3A3A3] transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-200 hover:text-white active:scale-95"
               >
-                <span className="inline-block h-1 w-1 rounded-full bg-white opacity-0 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-1" />
+                <span className="inline-block h-1 w-1 rounded-full bg-white opacity-0 transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-200 group-hover:opacity-100 group-hover:translate-x-1" />
                 <span className="transition-transform duration-200 group-hover:translate-x-1 font-medium">
                   {l}
                 </span>
@@ -713,7 +729,7 @@ export function Footer() {
         </div>
 
         {/* Bottom Metadata Bar */}
-        <div className="mt-12 flex flex-col flex-wrap items-center justify-between gap-4 border-t border-[#222222] pt-6 text-center text-xs text-[#666666] sm:flex-row sm:text-left">
+        <div className="mt-12 flex flex-col flex-wrap items-center justify-between gap-4 border-t border-[#222222] pt-6 text-center text-xs text-[#9A9A9A] sm:flex-row sm:text-left">
           <p className="min-w-0">VIT-AP Student Community Vault &middot; Educational & research use only.</p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <span className="coord-marker">EST. 2026 // OPEN ARCHIVE PROTOCOL</span>

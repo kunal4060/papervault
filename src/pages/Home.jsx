@@ -24,34 +24,44 @@ import {
   FloatingPaperStack,
 } from "../components/3d/FloatingSpace.jsx";
 import { useSubjects } from "../hooks/useSubjects.js";
-import { getStats, getTrendingPapers, subscribeExamCountdown, DEFAULT_EXAM_COUNTDOWN } from "../firebase/db.js";
+import { getStats, getSubjects, getTrendingPapers, subscribeExamCountdown, DEFAULT_EXAM_COUNTDOWN } from "../firebase/db.js";
 
 /** Format "2026-10-31" → "31 Oct"; pair → "31 Oct – 6 Nov 2026". */
 function formatDateRange(startDate, endDate) {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const fmt = (iso) => {
+  const parse = (iso) => {
+    if (typeof iso !== "string") return null;
     const [y, m, d] = iso.split("-").map(Number);
-    if (!y || !m || !d) return iso;
-    return `${d} ${months[m - 1]}`;
+    if (!y || !m || !d || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    return { y, m, d, label: `${d} ${months[m - 1]}` };
   };
-  const s = fmt(startDate);
-  const e = fmt(endDate);
-  const year = startDate.slice(0, 4);
-  if (startDate === endDate) return `${s} ${year}`;
-  return `${s} – ${e} ${year}`;
+  const s = parse(startDate);
+  const e = parse(endDate);
+  if (!s) return "";
+  if (!e || startDate === endDate) return `${s.label} ${s.y}`;
+  // Year boundary (e.g. 30 Dec 2026 – 5 Jan 2027): show both years.
+  if (s.y !== e.y) return `${s.label} ${s.y} – ${e.label} ${e.y}`;
+  return `${s.label} – ${e.label} ${s.y}`;
 }
 
 /** Build the banner countdown from admin settings. Null = exam over, hide. */
 function buildCountdown(settings) {
+  if (!settings || typeof settings !== "object") return null;
+  if (typeof settings.startDate !== "string" || !settings.startDate) return null;
   const startsAt = new Date(`${settings.startDate}T00:00:00+05:30`);
+  if (Number.isNaN(startsAt.getTime())) return null;
   const daysLeft = Math.ceil((startsAt - Date.now()) / 86400000);
-  if (Number.isNaN(daysLeft) || daysLeft < 0) return null; // exam khatam — banner mat dikhao
+  if (!Number.isFinite(daysLeft) || daysLeft < 0) return null; // exam khatam — banner mat dikhao
+  const range = formatDateRange(settings.startDate, settings.endDate);
   return {
-    exam: settings.examType,
+    exam: typeof settings.examType === "string" && settings.examType ? settings.examType : "Exams",
     daysLeft,
-    dateLabel: settings.label?.trim()
-      ? settings.label.trim()
-      : `${formatDateRange(settings.startDate, settings.endDate)} · All slots`,
+    dateLabel:
+      typeof settings.label === "string" && settings.label.trim()
+        ? settings.label.trim()
+        : range
+          ? `${range} · All slots`
+          : "All slots",
   };
 }
 
@@ -60,24 +70,35 @@ function buildCountdown(settings) {
 // khulne pe exam filter pre-apply hoga.
 function handleSearch(navigate, q, exam) {
   const params = new URLSearchParams();
-  if (q?.trim()) params.set("q", q.trim());
-  if (exam && exam !== "All") {
-    params.set("exam", exam);
-    try {
-      sessionStorage.setItem("papervault:exam-pref", exam);
-    } catch {}
-  }
+  if (typeof q === "string" && q.trim()) params.set("q", q.trim());
+  try {
+    if (exam && exam !== "All") {
+      params.set("exam", exam);
+      // Timestamped so Papers can ignore (and clear) a stale preference.
+      sessionStorage.setItem(
+        "papervault:exam-pref",
+        JSON.stringify({ exam, at: Date.now() })
+      );
+    } else {
+      sessionStorage.removeItem("papervault:exam-pref");
+    }
+  } catch {}
   const qs = params.toString();
   navigate(`/papers${qs ? `?${qs}` : ""}`);
 }
 
 export default function Home() {
   const navigate = useNavigate();
-  const { data: subjects } = useSubjects();
+  const { data: hookSubjects, loading: subjectsLoading, error: subjectsError } = useSubjects();
+  const [subjectsOverride, setSubjectsOverride] = useState(null);
+  const [subjectsRetrying, setSubjectsRetrying] = useState(false);
+  const subjects = subjectsOverride ?? hookSubjects;
   const [stats, setStats] = useState(null);
   const [statsFailed, setStatsFailed] = useState(false);
   const [trending, setTrending] = useState([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
+  const [trendingError, setTrendingError] = useState(false);
+  const [trendingReloadKey, setTrendingReloadKey] = useState(0);
   const [countdownSettings, setCountdownSettings] = useState(DEFAULT_EXAM_COUNTDOWN);
 
   useEffect(() => {
@@ -92,33 +113,76 @@ export default function Home() {
     let cancelled = false;
     getStats()
       .then((s) => {
-        if (!cancelled) setStats(s);
+        if (!cancelled) setStats(s && typeof s === "object" ? s : null);
       })
       .catch(() => {
         // stats fail → "—" dikhega, misleading zeros nahi
         if (!cancelled) setStatsFailed(true);
-      });
-    getTrendingPapers(6)
-      .then((rows) => {
-        if (!cancelled) {
-          setTrending(
-            rows.map((p) => ({ ...p, downloads: p.downloads ?? 0 }))
-          );
-          setTrendingLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setTrendingLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    setTrendingLoading(true);
+    setTrendingError(false);
+    getTrendingPapers(6)
+      .then((rows) => {
+        if (!cancelled) {
+          setTrending(
+            (Array.isArray(rows) ? rows : []).map((p) => ({
+              ...p,
+              downloads: Number(p.downloads) || 0,
+            }))
+          );
+          setTrendingLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrendingError(true);
+          setTrendingLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [trendingReloadKey]);
+
+  async function retrySubjects() {
+    if (subjectsRetrying) return;
+    setSubjectsRetrying(true);
+    try {
+      const rows = await getSubjects();
+      setSubjectsOverride(Array.isArray(rows) ? rows : []);
+    } catch {
+      /* error state stays; user can retry again */
+    } finally {
+      setSubjectsRetrying(false);
+    }
+  }
+
   const popular = useMemo(
-    () => subjects.map((s) => ({ ...s, codes: s.codes ?? [] })).slice(0, 8),
+    () =>
+      (Array.isArray(subjects) ? subjects : [])
+        .map((s) => ({
+          ...s,
+          codes: Array.isArray(s.codes)
+            ? s.codes.filter((c) => typeof c === "string")
+            : [],
+        }))
+        // Most papers first when counts exist; stable order otherwise.
+        .sort((a, b) => (Number(b.paperCount) || 0) - (Number(a.paperCount) || 0))
+        .slice(0, 8),
     [subjects]
   );
+  const safeStats = {
+    papers: Number(stats?.papers) || 0,
+    subjects: Number(stats?.subjects) || 0,
+    notes: Number(stats?.notes) || 0,
+  };
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-canvas text-text selection:bg-white selection:text-black">
@@ -141,7 +205,7 @@ export default function Home() {
         <Navbar />
         <main>
           <SearchHero onSearch={(q, exam) => handleSearch(navigate, q, exam)} />
-          <StatStrip stats={stats ?? { papers: 0, subjects: 0, notes: 0 }} failed={statsFailed} />
+          <StatStrip stats={safeStats} failed={statsFailed || stats === null} />
 
           <div className="relative mx-auto max-w-6xl px-4 lg:max-w-7xl xl:max-w-[1400px]">
             {/* Exam Countdown with spatial depth */}
@@ -204,11 +268,43 @@ export default function Home() {
                   </Link>
                 }
               />
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 lg:gap-5">
-                {popular.map((s) => (
-                  <SubjectCard key={s.id} subject={s} />
-                ))}
-              </div>
+              {subjectsLoading && !subjectsOverride ? (
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 lg:gap-5" aria-hidden="true">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="metallic-card rounded-2xl p-4">
+                      <div className="h-3 w-16 animate-pulse rounded bg-surface-plus" />
+                      <div className="mt-3 h-4 w-3/4 animate-pulse rounded bg-surface-plus" />
+                      <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-surface-plus" />
+                    </div>
+                  ))}
+                </div>
+              ) : subjectsError && !subjectsOverride ? (
+                <div className="metallic-card rounded-2xl p-8 text-center">
+                  <p className="text-sm text-text-dim">
+                    Couldn't load subjects right now. Check your connection and try again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retrySubjects}
+                    disabled={subjectsRetrying}
+                    className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-accent px-5 text-sm font-semibold text-canvas disabled:opacity-50"
+                  >
+                    {subjectsRetrying ? "Retrying…" : "Retry"}
+                  </button>
+                </div>
+              ) : popular.length === 0 ? (
+                <div className="metallic-card rounded-2xl p-8 text-center">
+                  <p className="text-sm text-text-dim">
+                    No subjects in the archive yet — check back soon.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 lg:gap-5">
+                  {popular.map((s) => (
+                    <SubjectCard key={s.id} subject={s} />
+                  ))}
+                </div>
+              )}
             </section>
 
             {/* Trending Section */}
@@ -253,6 +349,19 @@ export default function Home() {
                       </div>
                     </div>
                   ))}
+                </div>
+              ) : trendingError ? (
+                <div className="metallic-card rounded-2xl p-8 text-center">
+                  <p className="text-sm text-text-dim">
+                    Couldn't load trending papers right now. Check your connection and try again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTrendingReloadKey((k) => k + 1)}
+                    className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-accent px-5 text-sm font-semibold text-canvas"
+                  >
+                    Retry
+                  </button>
                 </div>
               ) : trending.length === 0 ? (
                 <div className="metallic-card rounded-2xl p-8 text-center">

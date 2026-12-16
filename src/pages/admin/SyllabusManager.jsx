@@ -9,7 +9,7 @@
  * doc("syllabus", subjectId): setDoc on save.
  * PDF → Storage syllabus/{code}/syllabus.pdf, pdfUrl saved on the doc.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell, CodeChip, IcoDoc, IcoPlus, IcoTrash, IcoUpload } from "./adminUi.jsx";
 import {
   Button,
@@ -24,7 +24,19 @@ import { getAllSubjects, getSyllabus, saveSyllabus } from "../../firebase/db.js"
 import { uploadSyllabusPDF } from "../../lib/cloudinary.js";
 
 function ModuleEditor({ module, onChange, onRemove }) {
-  const topicsText = (module.topics ?? []).join(", ");
+  // Keep the raw text locally: deriving it from the parsed topics on
+  // every keystroke eats the comma/space being typed, so a second
+  // topic could never be entered. Sync only when the topics change
+  // from outside (subject switch / module removal shifting rows).
+  const [topicsText, setTopicsText] = useState(() => (module.topics ?? []).join(", "));
+  const lastSentRef = useRef((module.topics ?? []).join(", "));
+  useEffect(() => {
+    const incoming = (module.topics ?? []).join(", ");
+    if (incoming !== lastSentRef.current) {
+      lastSentRef.current = incoming;
+      setTopicsText(incoming);
+    }
+  }, [module.topics]);
   return (
     <div className="rounded-[12px] border border-hairline bg-surface p-4">
       <div className="flex items-center justify-between gap-2">
@@ -54,15 +66,15 @@ function ModuleEditor({ module, onChange, onRemove }) {
         </FieldLabel>
         <TextArea
           value={topicsText}
-          onChange={(e) =>
-            onChange({
-              ...module,
-              topics: e.target.value
-                .split(",")
-                .map((t) => t.trim())
-                .filter(Boolean),
-            })
-          }
+          onChange={(e) => {
+            setTopicsText(e.target.value);
+            const topics = e.target.value
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean);
+            lastSentRef.current = topics.join(", ");
+            onChange({ ...module, topics });
+          }}
           className="min-h-[80px]"
           placeholder="stack, queue, infix to postfix, applications"
         />
@@ -82,44 +94,77 @@ export default function SyllabusManager() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  // Which subject the modules/pdf in state actually belong to. Save is
+  // only allowed when this matches the selected subject, so a rapid
+  // switch can never write subject A's modules under subject B.
+  const [loadedFor, setLoadedFor] = useState("");
+  const [syllabusLoading, setSyllabusLoading] = useState(false);
+  const loadSeqRef = useRef(0);
+  const busyRef = useRef(false);
+  // Mirror of subjectId for async completions (state closure is stale).
+  const subjectIdRef = useRef("");
 
   const subject = subjects.find((s) => s.id === subjectId);
+  const ready = loadedFor === subjectId && subjectId !== "" && !syllabusLoading;
 
   const loadSyllabus = async (id) => {
+    const seq = ++loadSeqRef.current;
+    setSyllabusLoading(true);
+    setLoadedFor("");
+    setModules([]);
+    setPdfUrl("");
+    setPdfName(null);
     try {
       const doc = await getSyllabus(id);
+      if (seq !== loadSeqRef.current) return; // switched meanwhile
       setModules(doc?.modules ?? []);
       setPdfUrl(doc?.pdfUrl ?? "");
       setPdfName(doc?.pdfUrl ? doc.pdfUrl.split("/").pop() ?? null : null);
+      setLoadedFor(id);
     } catch (e) {
+      if (seq !== loadSeqRef.current) return;
+      console.error("[SyllabusManager] failed to load syllabus:", e);
       setError(
         e?.message ? `Failed to load syllabus: ${e.message}` : "Failed to load syllabus."
       );
+    } finally {
+      if (seq === loadSeqRef.current) setSyllabusLoading(false);
     }
   };
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
         const all = await getAllSubjects();
+        if (cancelled) return;
         const active = all
           .filter((s) => s.active)
           .sort((a, b) => String(a.code ?? "").localeCompare(String(b.code ?? "")));
         setSubjects(active);
         const first = active[0]?.id ?? "";
+        subjectIdRef.current = first;
         setSubjectId(first);
         if (first) await loadSyllabus(first);
       } catch (e) {
-        setError(
-          e?.message ? `Failed to load subjects: ${e.message}` : "Failed to load subjects."
-        );
+        if (!cancelled) {
+          setError(
+            e?.message ? `Failed to load subjects: ${e.message}` : "Failed to load subjects."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+      loadSeqRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const switchSubject = async (id) => {
+    subjectIdRef.current = id;
     setSubjectId(id);
     setSaved(false);
     setError("");
@@ -133,37 +178,59 @@ export default function SyllabusManager() {
     ]);
 
   const save = async () => {
-    if (!subjectId) return;
+    if (!ready || busyRef.current) return;
+    busyRef.current = true;
+    // Snapshot: the write targets the subject these modules belong to,
+    // even if the admin switches subject while it is in flight.
+    const targetId = subjectId;
+    const snapshot = { modules, pdfUrl };
     setSaving(true);
     setError("");
     try {
-      await saveSyllabus(subjectId, { modules, pdfUrl });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      await saveSyllabus(targetId, snapshot);
+      if (subjectIdRef.current === targetId) {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2500);
+      }
     } catch (e) {
+      console.error("[SyllabusManager] syllabus save failed:", e);
       setError(e?.message ? `Failed to save syllabus: ${e.message}` : "Failed to save syllabus.");
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };
 
   const uploadPdf = async (e) => {
     const f = e.target.files?.[0];
-    if (!f || !subject || !subjectId) return;
+    if (!f || !subject || !ready || busyRef.current) {
+      e.target.value = "";
+      return;
+    }
+    busyRef.current = true;
+    // Snapshot subject + modules: a mid-upload subject switch must not
+    // attach this PDF (or these modules) to the newly selected subject.
+    const targetId = subjectId;
+    const targetCode = subject.code;
+    const snapshotModules = modules;
     setUploading(true);
     setError("");
     try {
-      const { url } = await uploadSyllabusPDF(f, subject.code);
-      setPdfUrl(url);
-      setPdfName(f.name);
-      await saveSyllabus(subjectId, { modules, pdfUrl: url });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      const { url } = await uploadSyllabusPDF(f, targetCode);
+      await saveSyllabus(targetId, { modules: snapshotModules, pdfUrl: url });
+      if (subjectIdRef.current === targetId) {
+        setPdfUrl(url);
+        setPdfName(f.name);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2500);
+      }
     } catch (err) {
+      console.error("[SyllabusManager] syllabus PDF upload failed:", err);
       setError(
         err?.message ? `Failed to upload syllabus PDF: ${err.message}` : "Failed to upload syllabus PDF."
       );
     } finally {
+      busyRef.current = false;
       setUploading(false);
       e.target.value = "";
     }
@@ -213,7 +280,7 @@ export default function SyllabusManager() {
             <div className="min-w-0 flex-1">
               <MicroLabel>Official syllabus PDF</MicroLabel>
               <p className="mt-0.5 truncate font-mono text-sm text-text">
-                {uploading ? "Uploading…" : (pdfName ?? "No PDF uploaded")}
+                {uploading ? "Uploading…" : syllabusLoading ? "Loading…" : (pdfName ?? "No PDF uploaded")}
               </p>
               {subject && (
                 <p className="font-mono text-[11px] text-text-dim">
@@ -234,7 +301,7 @@ export default function SyllabusManager() {
                 type="file"
                 accept="application/pdf"
                 className="sr-only"
-                disabled={uploading}
+                disabled={uploading || saving || !ready}
                 onChange={uploadPdf}
               />
             </label>
@@ -243,7 +310,7 @@ export default function SyllabusManager() {
           {/* modules editor */}
           <div className="mt-5 flex items-center justify-between">
             <MicroLabel>Modules ({modules.length})</MicroLabel>
-            <Button variant="secondary" onClick={addModule} className="px-3">
+            <Button variant="secondary" onClick={addModule} className="px-3" disabled={!ready || saving || uploading}>
               <IcoPlus className="h-4 w-4" />
               Module
             </Button>
@@ -251,7 +318,7 @@ export default function SyllabusManager() {
           <div className="mt-3 space-y-3">
             {modules.map((m, i) => (
               <ModuleEditor
-                key={`${m.number}-${i}`}
+                key={`${subjectId}-${i}`}
                 module={m}
                 onChange={(next) =>
                   setModules((ms) => ms.map((x, j) => (j === i ? next : x)))
@@ -263,14 +330,19 @@ export default function SyllabusManager() {
                 }
               />
             ))}
-            {modules.length === 0 && (
+            {syllabusLoading && (
+              <p className="rounded-[12px] border border-dashed border-hairline px-6 py-10 text-center text-sm text-text-dim">
+                Loading syllabus…
+              </p>
+            )}
+            {!syllabusLoading && modules.length === 0 && (
               <p className="rounded-[12px] border border-dashed border-hairline px-6 py-10 text-center text-sm text-text-dim">
                 No modules created for this subject yet — add the first module.
               </p>
             )}
           </div>
 
-          <Button className="mt-5 w-full md:w-auto" onClick={save} disabled={saving}>
+          <Button className="mt-5 w-full md:w-auto" onClick={save} disabled={saving || uploading || !ready}>
             {saving ? "Saving…" : saved ? "Saved" : "Save Syllabus"}
           </Button>
           {saved && !error && (

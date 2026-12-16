@@ -10,7 +10,7 @@
  * collection("notes"): addDoc on upload, deleteDoc on delete.
  * PDF → Storage notes/{code}/m{module}/{file}.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell, CodeChip, EmptyState, IcoDoc, IcoTrash, IcoUpload } from "./adminUi.jsx";
 import {
   Button,
@@ -51,8 +51,17 @@ export default function NotesManager() {
   const [modulesLoading, setModulesLoading] = useState(false);
 
   const formSubject = subjects.find((s) => s.id === form.subjectId);
+  // Latest module-load request wins; a slow response for a previously
+  // selected subject must not overwrite the current subject's modules.
+  const modulesSeqRef = useRef(0);
+  const uploadingRef = useRef(false);
+  const deletingRef = useRef(null);
+  // Note already created for a given form+file (retry after the create
+  // succeeded but a later step failed must not create a duplicate).
+  const createdNoteRef = useRef(new Map());
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
         const [allNotes, allSubjects] = await Promise.all([
@@ -62,6 +71,7 @@ export default function NotesManager() {
         const active = allSubjects
           .filter((s) => s.active)
           .sort((a, b) => String(a.code ?? "").localeCompare(String(b.code ?? "")));
+        if (cancelled) return;
         setSubjects(active);
         setRows(allNotes);
         if (active[0]?.id) {
@@ -69,24 +79,41 @@ export default function NotesManager() {
           await loadModules(active[0].id);
         }
       } catch (e) {
-        setError(
-          e?.message ? `Failed to load notes: ${e.message}` : "Failed to load notes."
-        );
+        if (!cancelled) {
+          setError(
+            e?.message ? `Failed to load notes: ${e.message}` : "Failed to load notes."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+      modulesSeqRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadModules = async (subjectId) => {
+    const seq = ++modulesSeqRef.current;
     setModulesLoading(true);
+    setFormModules([]);
     try {
       const syl = await getSyllabus(subjectId);
+      if (seq !== modulesSeqRef.current) return; // subject changed meanwhile
       setFormModules(syl?.modules ?? []);
-    } catch {
+    } catch (e) {
+      if (seq !== modulesSeqRef.current) return;
+      console.error("[NotesManager] failed to load modules:", e);
       setFormModules([]);
+      setError(
+        e?.message
+          ? `Failed to load syllabus modules: ${e.message}`
+          : "Failed to load syllabus modules."
+      );
     } finally {
-      setModulesLoading(false);
+      if (seq === modulesSeqRef.current) setModulesLoading(false);
     }
   };
 
@@ -104,29 +131,73 @@ export default function NotesManager() {
   const subjectOf = (note) => subjects.find((s) => s.id === note.subjectId);
 
   const upload = async () => {
+    if (uploadingRef.current) return;
     if (!form.title.trim() || !form.module || !file || !formSubject) return;
+    // Snapshot everything the upload needs so switching the form
+    // mid-upload cannot file this note under another subject/module.
+    const snapshot = {
+      subjectId: form.subjectId,
+      subjectCode: formSubject.code,
+      moduleNum: Number(form.module),
+      title: form.title.trim(),
+      pages: Number(form.pages) || 0,
+      file,
+    };
+    const dedupeKey = [
+      snapshot.subjectId,
+      snapshot.moduleNum,
+      snapshot.title.toLowerCase(),
+      snapshot.file.name,
+      snapshot.file.size,
+    ].join("|");
+    uploadingRef.current = true;
     setUploading(true);
     setError("");
     try {
-      const moduleNum = Number(form.module);
-      const storageFileName = `${formSubject.code}_M${moduleNum}_${Date.now()}.pdf`;
-      const { url, path } = await uploadNotePDF(
-        file,
-        formSubject.code,
-        moduleNum,
-        storageFileName
-      );
-      await createNote({
-        subjectId: form.subjectId,
-        subjectCode: formSubject.code,
-        title: form.title.trim(),
-        syllabusModule: moduleNum,
-        fileUrl: url,
-        filePath: path,
-        pages: Number(form.pages) || 0,
-        uploadedBy: "admin",
-        verified: true,
-      });
+      if (!createdNoteRef.current.has(dedupeKey)) {
+        // Existence check: same subject + module + title already on
+        // record means this note was already added (e.g. retry after
+        // a reload) — flag it instead of creating a duplicate.
+        const existing = (await getAllNotes()).find(
+          (n) =>
+            n.subjectId === snapshot.subjectId &&
+            Number(n.syllabusModule) === snapshot.moduleNum &&
+            String(n.title ?? "").trim().toLowerCase() === snapshot.title.toLowerCase()
+        );
+        if (existing) {
+          setRows(await getAllNotes());
+          setError(
+            `A note titled "${snapshot.title}" already exists for ${snapshot.subjectCode} module ${snapshot.moduleNum} — not uploaded again. Rename it if this is a different note.`
+          );
+          return;
+        }
+        // Deterministic storage name (no Date.now) so a retry after a
+        // failed Firestore write re-uploads to the same Cloudinary
+        // public_id instead of orphaning a new copy each time.
+        const baseName = snapshot.file.name
+          .replace(/\.pdf$/i, "")
+          .replace(/[^A-Za-z0-9_-]+/g, "_");
+        const storageFileName = `${snapshot.subjectCode}_M${snapshot.moduleNum}_${baseName}_${snapshot.file.size}.pdf`;
+        const { url, path } = await uploadNotePDF(
+          snapshot.file,
+          snapshot.subjectCode,
+          snapshot.moduleNum,
+          storageFileName
+        );
+        const { id } = await createNote({
+          subjectId: snapshot.subjectId,
+          subjectCode: snapshot.subjectCode,
+          title: snapshot.title,
+          syllabusModule: snapshot.moduleNum,
+          fileUrl: url,
+          filePath: path,
+          fileName: snapshot.file.name,
+          pages: snapshot.pages,
+          uploadedBy: "admin",
+          verified: true,
+        });
+        createdNoteRef.current.set(dedupeKey, id);
+      }
       // fresh list from server
       setRows(await getAllNotes());
       setForm((f) => ({ ...f, title: "", pages: "", module: "" }));
@@ -135,25 +206,34 @@ export default function NotesManager() {
       setAdded(true);
       setTimeout(() => setAdded(false), 2500);
     } catch (e) {
+      console.error("[NotesManager] note upload failed:", e);
       setError(
         e?.message ? `Failed to upload note: ${e.message}` : "Failed to upload note."
       );
     } finally {
+      uploadingRef.current = false;
       setUploading(false);
     }
   };
 
   const confirmDelete = async (id) => {
+    if (deletingRef.current) return;
+    deletingRef.current = id;
     setError("");
     try {
       await deleteNote(id);
       setRows((rs) => rs.filter((r) => r.id !== id));
+      setDeleting(null);
     } catch (e) {
+      // Keep the confirm open so the failure is visible in context and
+      // the admin can retry without hunting for the row again.
+      console.error("[NotesManager] note delete failed:", e);
       setError(
         e?.message ? `Failed to delete note: ${e.message}` : "Failed to delete note."
       );
+    } finally {
+      deletingRef.current = null;
     }
-    setDeleting(null);
   };
 
   return (
@@ -175,7 +255,7 @@ export default function NotesManager() {
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div>
             <FieldLabel htmlFor="nm-subject">Subject</FieldLabel>
-            <Select id="nm-subject" value={form.subjectId} onChange={setF("subjectId")}>
+            <Select id="nm-subject" value={form.subjectId} onChange={setF("subjectId")} disabled={uploading}>
               {subjects.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.code} — {s.name}
@@ -185,7 +265,7 @@ export default function NotesManager() {
           </div>
           <div>
             <FieldLabel htmlFor="nm-module">Syllabus module</FieldLabel>
-            <Select id="nm-module" value={form.module} onChange={setF("module")}>
+            <Select id="nm-module" value={form.module} onChange={setF("module")} disabled={uploading || modulesLoading}>
               <option value="">
                 {modulesLoading ? "Loading…" : "Select module…"}
               </option>
@@ -287,7 +367,7 @@ export default function NotesManager() {
                     </span>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-text tabular-nums">
-                    {n.pages}
+                    {n.pages ?? "—"}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {deleting === n.id ? (

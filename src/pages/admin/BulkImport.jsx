@@ -13,7 +13,7 @@
  *
  * 100% original, Direction A "Archive Noir". Mobile-first.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "./adminUi.jsx";
 import { Button, Card, MicroLabel } from "../../components/atoms.jsx";
 import {
@@ -25,6 +25,13 @@ import {
 import MANIFEST from "../../data/bulkManifest.json";
 
 const BULK_UPLOADER = "PYQs Hub archive";
+
+// Entries without a real exam type / year must never be published as
+// approved papers with examType "UNKNOWN" / year null — they are
+// flagged and skipped until the manifest is fixed.
+const VALID_EXAM_TYPES = new Set(["CAT-1", "CAT-2", "FAT", "Lab FAT"]);
+const isImportable = (e) =>
+  Boolean(e.fileUrl) && VALID_EXAM_TYPES.has(e.examType) && Number.isInteger(e.year);
 
 function StepRow({ n, title, desc, action, disabled, busy, doneLabel }) {
   return (
@@ -70,96 +77,172 @@ export default function BulkImport() {
     () => subjects.filter((s) => !existingCodes.has(s.code)),
     [subjects, existingCodes]
   );
+  const flaggedPapers = useMemo(() => MANIFEST.filter((e) => !isImportable(e)), []);
   const missingPapers = useMemo(
-    () => MANIFEST.filter((e) => e.fileUrl && !existingUrls.has(e.fileUrl)),
+    () => MANIFEST.filter((e) => isImportable(e) && !existingUrls.has(e.fileUrl)),
     [existingUrls]
   );
+  // Synchronous in-flight guards: state updates lag a fast double-click.
+  const runningRef = useRef({ subjects: false, papers: false });
 
-  const refresh = async () => {
-    setLoading(true);
+  const refresh = async ({ silent = false, isCancelled = () => false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const [subs, papers] = await Promise.all([getAllSubjects(), getAllPapers()]);
-      setExistingCodes(new Set(subs.map((s) => s.code)));
-      setExistingUrls(new Set(papers.map((p) => p.fileUrl).filter(Boolean)));
+      if (!isCancelled()) {
+        setExistingCodes(new Set(subs.flatMap((sub) => [sub.code, ...(sub.codes ?? [])]).filter(Boolean)));
+        setExistingUrls(new Set(papers.map((paper) => paper.fileUrl).filter(Boolean)));
+      }
+      return { subs, papers };
     } catch (e) {
-      setSubjectState((s) => ({ ...s, error: e?.message || "Failed to load data" }));
+      if (!isCancelled()) {
+        setSubjectState((prev) => ({ ...prev, error: e?.message || "Failed to load data" }));
+      }
+      return null;
     } finally {
-      setLoading(false);
+      if (!silent && !isCancelled()) setLoading(false);
     }
   };
 
   useEffect(() => {
-    refresh();
+    let cancelled = false;
+    refresh({ isCancelled: () => cancelled });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const createSubjects = async () => {
-    if (subjectState.status === "running") return;
-    setSubjectState({ status: "running", done: 0, total: missingSubjects.length, error: "" });
+    if (runningRef.current.subjects) return;
+    runningRef.current.subjects = true;
     let done = 0;
+    let total = 0;
+    const failures = [];
     try {
-      for (const s of missingSubjects) {
-        await createSubject({
-          name: s.name,
-          code: s.code,
-          codes: [s.code],
-          program: s.program,
-          semester: null,
-        });
-        done += 1;
-        setSubjectState({ status: "running", done, total: missingSubjects.length, error: "" });
+      // Fresh existence check (not page-load state) so a retry after a
+      // partial run skips subjects already created instead of duplicating.
+      const subs = await getAllSubjects();
+      const existing = new Set(
+        subs.flatMap((sub) => [sub.code, ...(sub.codes ?? [])]).filter(Boolean)
+      );
+      const queue = subjects.filter((sub) => !existing.has(sub.code));
+      total = queue.length;
+      setSubjectState({ status: "running", done: 0, total, error: "" });
+      for (const sub of queue) {
+        try {
+          await createSubject({
+            name: sub.name,
+            code: sub.code,
+            codes: [sub.code],
+            program: sub.program,
+            semester: null,
+          });
+          existing.add(sub.code);
+          done += 1;
+        } catch (e) {
+          console.error("[BulkImport] subject create failed:", sub.code, e);
+          failures.push(sub.code);
+        }
+        setSubjectState({ status: "running", done, total, error: "" });
       }
-      setSubjectState({ status: "done", done, total: missingSubjects.length, error: "" });
-      await refresh();
+      setSubjectState({
+        status: failures.length ? "error" : "done",
+        done,
+        total,
+        error: failures.length
+          ? `${failures.length} subject(s) failed (${failures.join(", ")}). Re-run to retry — existing subjects are skipped.`
+          : "",
+      });
     } catch (e) {
-      setSubjectState({ status: "error", done, total: missingSubjects.length, error: e?.message || "Operation failed" });
+      setSubjectState({ status: "error", done, total, error: e?.message || "Operation failed" });
+    } finally {
+      runningRef.current.subjects = false;
+      await refresh({ silent: true });
     }
   };
 
   const importPapers = async () => {
-    if (paperState.status === "running") return;
-    // fresh code -> id map
-    let codeToId = {};
-    try {
-      const subs = await getAllSubjects();
-      for (const s of subs) codeToId[s.code] = s.id;
-    } catch (e) {
-      setPaperState({ status: "error", done: 0, total: 0, error: e?.message || "Failed to load subject index" });
-      return;
-    }
-    const queue = missingPapers.filter((e) => codeToId[e.subjectCode]);
-    const skippedNoSubject = missingPapers.length - queue.length;
-    setPaperState({ status: "running", done: 0, total: queue.length, error: "" });
+    if (runningRef.current.papers) return;
+    runningRef.current.papers = true;
     let done = 0;
+    let total = 0;
+    const failures = [];
+    const notes = [];
     try {
+      // Fresh subject index + existing-paper check (by fileUrl and hash)
+      // so a retry after a partial run never duplicates imported papers.
+      const [subs, papers] = await Promise.all([getAllSubjects(), getAllPapers()]);
+      const codeToId = {};
+      for (const sub of subs) {
+        codeToId[sub.code] = sub.id;
+        for (const code of sub.codes ?? []) codeToId[code] ??= sub.id;
+      }
+      const existingUrlsFresh = new Set(papers.map((paper) => paper.fileUrl).filter(Boolean));
+      const existingHashes = new Set(papers.map((paper) => paper.fileHash).filter(Boolean));
+      const candidates = MANIFEST.filter(
+        (e) =>
+          isImportable(e) &&
+          !existingUrlsFresh.has(e.fileUrl) &&
+          !(e.sha256 && existingHashes.has(e.sha256))
+      );
+      const queue = candidates.filter((e) => codeToId[e.subjectCode]);
+      const skippedNoSubject = candidates.length - queue.length;
+      if (skippedNoSubject) {
+        notes.push(`${skippedNoSubject} papers skipped — subject record missing (execute Step 1 first).`);
+      }
+      if (flaggedPapers.length) {
+        notes.push(
+          `${flaggedPapers.length} manifest entries flagged and skipped — missing/UNKNOWN exam type or year; fix the manifest, then re-run.`
+        );
+      }
+      total = queue.length;
+      setPaperState({ status: "running", done: 0, total, error: "" });
       for (const e of queue) {
-        await createPaper({
-          fileName: e.filename,
-          subjectId: codeToId[e.subjectCode],
-          subjectCode: e.subjectCode,
-          examType: e.examType,
-          year: e.year ?? null,
-          slot: "",
-          faculty: "",
-          fileUrl: e.fileUrl,
-          fileSize: e.fileSize ?? 0,
-          fileHash: e.sha256 ?? "",
-          textSample: "",
-          uploaderId: "bulk-import",
-          uploaderName: BULK_UPLOADER,
-          status: "approved",
-        });
-        done += 1;
-        if (done % 5 === 0 || done === queue.length) {
-          setPaperState({ status: "running", done, total: queue.length, error: "" });
+        try {
+          await createPaper({
+            fileName: e.filename,
+            subjectId: codeToId[e.subjectCode],
+            subjectCode: e.subjectCode,
+            examType: e.examType,
+            year: e.year,
+            slot: e.slot ?? "",
+            faculty: "",
+            fileUrl: e.fileUrl,
+            fileSize: e.fileSize ?? 0,
+            fileHash: e.sha256 ?? "",
+            textSample: "",
+            uploaderId: "bulk-import",
+            uploaderName: BULK_UPLOADER,
+            status: "approved",
+          });
+          existingUrlsFresh.add(e.fileUrl);
+          if (e.sha256) existingHashes.add(e.sha256);
+          done += 1;
+        } catch (err) {
+          console.error("[BulkImport] paper import failed:", e.filename, err);
+          failures.push(e.filename);
+        }
+        if ((done + failures.length) % 5 === 0 || done + failures.length === total) {
+          setPaperState({ status: "running", done, total, error: "" });
         }
       }
+      if (failures.length) {
+        notes.unshift(
+          `${failures.length} paper(s) failed to import. Re-run to retry — already-imported papers are skipped.`
+        );
+      }
       setPaperState({
-        status: "done", done, total: queue.length,
-        error: skippedNoSubject ? `${skippedNoSubject} papers skipped — subject record missing (execute Step 1 first).` : "",
+        status: failures.length ? "error" : "done",
+        done,
+        total,
+        error: notes.join(" "),
       });
-      await refresh();
     } catch (e) {
-      setPaperState({ status: "error", done, total: queue.length, error: e?.message || "Operation failed" });
+      setPaperState({ status: "error", done, total, error: e?.message || "Operation failed" });
+    } finally {
+      runningRef.current.papers = false;
+      await refresh({ silent: true });
     }
   };
 
@@ -194,6 +277,8 @@ export default function BulkImport() {
           <p className="mt-3 text-sm text-text-dim">
             PDF documents are hosted on Cloudinary storage. This utility synchronizes and creates
             matching subject and paper records in Firestore. Existing entries are safely skipped on re-run.
+            {flaggedPapers.length > 0 &&
+              ` ${flaggedPapers.length} entries are flagged (missing/UNKNOWN exam type or year) and will be skipped, not imported as approved.`}
           </p>
         </Card>
 

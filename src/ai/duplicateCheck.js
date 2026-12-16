@@ -5,9 +5,15 @@
  * DuplicateCheckResponse.
  *
  * Cost ladder (cheapest first — 90%+ uploads resolve in steps 1-2):
- *   [1] SHA-256 hash match        → free, instant
- *   [2] Metadata tuple match      → free (Firestore query)
- *   [3] Embedding cosine sim      → cheap (Gemini embedding API)
+ *   [1] SHA-256 hash match        → free, instant (hard duplicate)
+ *   [2] Metadata tuple match      → free (Firestore query). SOFT flag only:
+ *       same exam/year/slot can be a different set/paper, so it never
+ *       hard-blocks — it returns needsReview + warning and the upload
+ *       proceeds into the normal moderation queue.
+ *   [3] Embedding cosine sim      → cheap (Gemini embedding API). Only runs
+ *       when at least one existing paper actually has a stored
+ *       textEmbedding; nothing writes that field today, so the call was
+ *       pure waste (quota + latency) on every upload.
  *   [4] Gemini verdict            → only for doubtful 0.85–0.95 band
  *
  * Thresholds (tunable):
@@ -50,6 +56,12 @@ export const SIM_DOUBTFUL = 0.85;
  * @property {boolean} [aiChecked] — true when the Gemini verdict step
  *   actually ran (doubtful band). Undefined/false = AI wasn't needed or
  *   couldn't run — treat as manual-review.
+ * @property {boolean} [needsReview] — soft flag: not a proven duplicate,
+ *   but a moderator should look (metadata collision / AI unavailable).
+ *   Additive field — existing callers that only read isDuplicate/reason/
+ *   aiChecked keep working; `reason` also carries the flag in words so it
+ *   survives callers that persist only {isDuplicate, reason}.
+ * @property {string} [warning] — human-readable soft-flag detail.
  */
 
 /**
@@ -69,9 +81,13 @@ export async function checkDuplicate(req) {
   } = req;
 
   // — Step 1: exact file hash ————————————————————————————————
-  const hashHit = existingPapers.find(
-    (p) => p.fileHash && p.fileHash.toLowerCase() === fileHash.toLowerCase()
-  );
+  const hashHit = fileHash
+    ? existingPapers.find(
+        (p) =>
+          p.fileHash &&
+          String(p.fileHash).toLowerCase() === String(fileHash).toLowerCase()
+      )
+    : null;
   if (hashHit) {
     return {
       isDuplicate: true,
@@ -102,14 +118,20 @@ export async function checkDuplicate(req) {
     return { isDuplicate: false, reason: "Unique — initial paper for this subject." };
   }
 
-  // Embedding step is key-gated: getEmbedding() throws when no key.
-  // On any embedding failure we skip to the metadata-only branch below —
-  // we never fabricate similarity scores.
+  // Embedding step only when it can possibly match: a key is configured,
+  // we have text, AND at least one pool paper has a stored textEmbedding.
+  // (Nothing writes textEmbedding today and the Upload caller does not
+  // pass it, so previously every upload burned an embedding call against
+  // an empty pool.) On any embedding failure we skip to the
+  // metadata-only branch below — we never fabricate similarity scores.
+  const poolHasEmbeddings = pool.some((p) => p.textEmbedding?.length);
   let queryVec = null;
-  try {
-    queryVec = await getEmbedding(textSample);
-  } catch (err) {
-    console.warn("[duplicateCheck] embedding step skipped:", err.message);
+  if (GEMINI_CONNECTED && poolHasEmbeddings && textSample?.trim()) {
+    try {
+      queryVec = await getEmbedding(textSample);
+    } catch (err) {
+      console.warn("[duplicateCheck] embedding step skipped:", err.message);
+    }
   }
 
   let best = null;
@@ -125,15 +147,22 @@ export async function checkDuplicate(req) {
     }
   }
 
-  // No embedding available (no key / embed error) or no stored embeddings
-  // (e.g. legacy papers) → fall back to metadata only.
+  // No similarity evidence (no key / embed error / no stored embeddings)
+  // → metadata only. A metadata collision is NOT proof of duplication
+  // (different sets share exam/year/slot), so it is a soft flag: the
+  // upload proceeds to moderation with needsReview set instead of being
+  // hard-blocked as a duplicate.
   if (!best) {
     if (metaCandidates.length > 0) {
       const c = metaCandidates[0];
+      const warning =
+        `Possible duplicate: a ${examType} ${year} (${slot}) paper already ` +
+        `exists — flagged for manual review.`;
       return {
-        isDuplicate: true,
-        reason:
-          `Identical ${examType} ${year} (${slot}) paper already exists — queued for manual review.`,
+        isDuplicate: false,
+        needsReview: true,
+        warning,
+        reason: warning,
         duplicateOf: c.id,
         duplicateTitle: c.title,
       };
@@ -163,13 +192,39 @@ export async function checkDuplicate(req) {
         aiChecked: true,
       };
     }
+    if (verdict.aiChecked !== true) {
+      // Gemini couldn't run — not proven distinct; soft-flag for review.
+      return {
+        isDuplicate: false,
+        needsReview: true,
+        warning: verdict.reason,
+        reason: verdict.reason,
+        duplicateOf: best.id,
+        duplicateTitle: best.title,
+        aiChecked: false,
+      };
+    }
     return {
       isDuplicate: false,
       reason: `AI verification: distinct document verified — ${verdict.reason}`,
-      aiChecked: verdict.aiChecked === true,
+      aiChecked: true,
     };
   }
 
+  if (metaCandidates.length > 0) {
+    const c = metaCandidates[0];
+    const warning =
+      `Possible duplicate: a ${examType} ${year} (${slot}) paper already ` +
+      `exists, though text similarity is low — flagged for manual review.`;
+    return {
+      isDuplicate: false,
+      needsReview: true,
+      warning,
+      reason: warning,
+      duplicateOf: c.id,
+      duplicateTitle: c.title,
+    };
+  }
   return {
     isDuplicate: false,
     reason: "Unique document — no similar papers detected.",
@@ -194,9 +249,10 @@ async function geminiVerdict(textB, candidate) {
     };
   }
   const textA = (candidate.textSample || "").slice(0, 2000);
+  const safeTextB = String(textB ?? "");
   const prompt = `You are a duplicate detector for university question papers.
 Paper A (existing): """${textA}"""
-Paper B (new upload): """${textB.slice(0, 2000)}"""
+Paper B (new upload): """${safeTextB.slice(0, 2000)}"""
 Are these the SAME question paper? Consider: same questions, same order,
 same marks = duplicate. Different year/exam with different questions = not duplicate.
 Reply in JSON: {"duplicate": true/false, "reason": "one line"}`;

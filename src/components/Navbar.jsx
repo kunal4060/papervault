@@ -18,9 +18,24 @@ export default function Navbar() {
   const { pathname } = useLocation();
   const section = pathname.split("/").filter(Boolean)[0] ?? "";
 
+  // Close both menus on navigation.
   useEffect(() => {
     setOpen(false);
+    setMenuOpen(false);
   }, [pathname]);
+
+  // Escape closes whichever menu is open.
+  useEffect(() => {
+    if (!open && !menuOpen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, menuOpen]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-hairline bg-canvas-subtle/80 backdrop-blur-xl transition-colors duration-300">
@@ -39,7 +54,7 @@ export default function Navbar() {
                 key={l.label}
                 to={l.to}
                 aria-current={active ? "page" : undefined}
-                className={`rounded-full px-3 py-2 text-[14px] font-medium transition-all duration-200 lg:px-4 ${
+                className={`rounded-full px-3 py-2 text-[14px] font-medium transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-200 lg:px-4 ${
                   active
                     ? "border border-hairline-bright bg-surface-plus text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                     : "text-text-dim hover:bg-surface hover:text-white"
@@ -52,7 +67,7 @@ export default function Navbar() {
 
           <Link
             to="/upload"
-            className="metallic-button ml-2 inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl px-4 text-[13.5px] font-bold text-canvas lg:ml-3 lg:px-5 shadow-[0_2px_14px_rgba(255,255,255,0.15)] transition-all duration-200"
+            className="metallic-button ml-2 inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl px-4 text-[13.5px] font-bold text-canvas lg:ml-3 lg:px-5 shadow-[0_2px_14px_rgba(255,255,255,0.15)] transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-200"
           >
             <Icon name="upload" size={16} />
             Upload
@@ -66,9 +81,11 @@ export default function Navbar() {
                   className="flex h-10 w-10 items-center justify-center rounded-full border border-hairline-bright bg-surface-plus font-display text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition-transform hover:scale-105"
                   onClick={() => setMenuOpen((v) => !v)}
                   aria-label="Account menu"
+                  aria-haspopup="menu"
                   aria-expanded={menuOpen}
+                  aria-controls="account-menu"
                 >
-                  {(user.displayName || user.email || "S").trim().charAt(0).toUpperCase()}
+                  {(user.name || user.email || "S").trim().charAt(0).toUpperCase()}
                 </button>
                 {menuOpen && (
                   <>
@@ -77,18 +94,24 @@ export default function Navbar() {
                       onClick={() => setMenuOpen(false)}
                       aria-hidden="true"
                     />
-                    <div className="metallic-card absolute right-0 z-50 mt-2 w-52 overflow-hidden rounded-xl border border-hairline bg-surface p-1 shadow-2xl">
+                    <div
+                      id="account-menu"
+                      role="menu"
+                      className="metallic-card absolute right-0 z-50 mt-2 w-52 overflow-hidden rounded-xl border border-hairline bg-surface p-1 shadow-2xl"
+                    >
                       <p className="truncate border-b border-hairline px-3.5 py-2.5 font-mono text-[11px] text-text-dim">
-                        {user.displayName || user.email}
+                        {user.name || user.email}
                       </p>
                       <Link
                         to="/my-uploads"
+                        role="menuitem"
                         onClick={() => setMenuOpen(false)}
                         className="block rounded-lg px-3.5 py-2.5 text-sm font-medium text-text transition-colors hover:bg-surface-plus hover:text-white"
                       >
                         My Uploads
                       </Link>
                       <button
+                        role="menuitem"
                         onClick={() => {
                           setMenuOpen(false);
                           signOut();
@@ -117,6 +140,7 @@ export default function Navbar() {
           onClick={() => setOpen((v) => !v)}
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
+          aria-controls="mobile-nav"
         >
           <Icon name={open ? "close" : "menu"} size={20} />
         </button>
@@ -125,6 +149,7 @@ export default function Navbar() {
       {/* Mobile Drawer */}
       {open && (
         <nav
+          id="mobile-nav"
           className="border-t border-hairline bg-canvas-subtle/95 px-4 pb-5 pt-3 backdrop-blur-2xl md:hidden"
           aria-label="Mobile Navigation"
         >
@@ -173,7 +198,7 @@ export default function Navbar() {
                     }}
                     className="block w-full rounded-lg px-3.5 py-3 text-left text-[15px] font-medium text-text-dim hover:text-brick"
                   >
-                    Sign Out ({(user.displayName || user.email || "").split(" ")[0]})
+                    Sign Out ({(user.name || user.email || "").split(" ")[0]})
                   </button>
                 </div>
               ) : (

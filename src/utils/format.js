@@ -12,9 +12,19 @@ const MONTHS = [
  * Accepts: Firestore Timestamp ({toDate()}), Date, epoch ms, ISO string.
  */
 function toDate(ts) {
-  if (!ts) return null;
-  if (typeof ts?.toDate === "function") return ts.toDate();
-  if (ts instanceof Date) return ts;
+  // Note: epoch 0 is a valid timestamp — only null/undefined/"" are empty.
+  if (ts == null || ts === "" || typeof ts === "boolean") return null;
+  if (typeof ts?.toDate === "function") {
+    const d = ts.toDate();
+    return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+  }
+  // Raw Firestore Timestamp shape { seconds, nanoseconds }.
+  if (typeof ts === "object" && typeof ts.seconds === "number") {
+    const d = new Date(ts.seconds * 1000 + Math.floor((ts.nanoseconds ?? 0) / 1e6));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (ts instanceof Date) return Number.isNaN(ts.getTime()) ? null : ts;
+  if (typeof ts !== "number" && typeof ts !== "string") return null;
   const d = new Date(ts);
   return Number.isNaN(d.getTime()) ? null : d;
 }
@@ -48,8 +58,9 @@ export function formatDateTime(ts) {
  * @param {number} bytes
  */
 export function formatFileSize(bytes) {
-  if (bytes == null || Number.isNaN(bytes)) return "—";
-  if (bytes < 1024) return `${bytes} B`;
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0)
+    return "—";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   if (bytes < 1024 * 1024 * 1024)
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

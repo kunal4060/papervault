@@ -2,7 +2,10 @@ import { memo } from "react";
 
 // Base public path aware of Vite's base: '/papervault/'
 const BASE_URL = import.meta.env.BASE_URL || "/";
-const LOGO_SRC = `${BASE_URL}images/papervault-logo-tight.png`.replace(/\/\//g, "/");
+// Every BrandLogo render is small (20–70px), so use the 192px derivative
+// (~40KB) instead of the 744px tight logo (~288KB). The full 1024px
+// asset stays available via fullAsset for genuinely large displays.
+const LOGO_SRC = `${BASE_URL}images/papervault-icon-192.png`.replace(/\/\//g, "/");
 const LOGO_FULL_SRC = `${BASE_URL}images/papervault-logo.png`.replace(/\/\//g, "/");
 
 /**
@@ -32,12 +35,14 @@ function BrandLogoComponent({
 
   const emblem = (
     <div
-      className={`relative inline-flex items-center justify-center overflow-hidden bg-white shadow-[0_2px_12px_rgba(255,255,255,0.18)] ring-1 ring-white/30 transition-all duration-300 group-hover:scale-105 group-hover:shadow-[0_0_24px_rgba(255,255,255,0.35)] group-hover:ring-white/60 ${config.box} ${badgeClassName}`}
+      className={`relative inline-flex items-center justify-center overflow-hidden bg-white shadow-[0_2px_12px_rgba(255,255,255,0.18)] ring-1 ring-white/30 transition-[transform,opacity,border-color,background-color,box-shadow,color] duration-300 group-hover:scale-105 group-hover:shadow-[0_0_24px_rgba(255,255,255,0.35)] group-hover:ring-white/60 ${config.box} ${badgeClassName}`}
       style={{ transform: "translateZ(0)" }}
     >
       <img
         src={imageSource}
-        alt="PaperVault Official Brand Emblem"
+        // With adjacent "PaperVault" text the emblem is decorative;
+        // standalone it carries the brand name.
+        alt={withText ? "" : "PaperVault"}
         width={config.img}
         height={config.img}
         className="h-full w-full object-contain"
@@ -56,9 +61,9 @@ function BrandLogoComponent({
       {emblem}
       <div className={`leading-none ${textClassName}`}>
         <span className={`block font-display font-extrabold tracking-tight text-white ${config.text}`}>
-          Paper<span className="text-[#888888] transition-colors group-hover:text-[#BDBDBD]">Vault</span>
+          Paper<span className="text-[#A3A3A3] transition-colors group-hover:text-[#BDBDBD]">Vault</span>
         </span>
-        <span className={`mt-0.5 block font-mono uppercase tracking-[0.22em] text-[#777777] ${config.sub}`}>
+        <span className={`mt-0.5 block font-mono uppercase tracking-[0.22em] text-[#9A9A9A] ${config.sub}`}>
           VIT-AP Archive &middot; 2026
         </span>
       </div>

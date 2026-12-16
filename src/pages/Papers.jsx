@@ -20,7 +20,36 @@ import { resolveSubject } from "../firebase/db.js";
  */
 
 const EXAM_ORDER = ["CAT-1", "CAT-2", "FAT", "Lab FAT"];
+const OTHER_EXAM = "Other";
 const ALL = "all";
+
+const str = (v) => (typeof v === "string" ? v : "");
+const strArray = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+
+/**
+ * Consume the Home-search exam preference exactly once. The stored value
+ * is timestamped; a stale preference (left over from an earlier search in
+ * this tab) is cleared without being applied.
+ */
+function consumeExamPref() {
+  try {
+    const raw = sessionStorage.getItem("papervault:exam-pref");
+    if (!raw) return null;
+    sessionStorage.removeItem("papervault:exam-pref");
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        const fresh = Date.now() - Number(parsed.at || 0) < 15 * 60 * 1000;
+        return fresh && EXAM_ORDER.includes(parsed.exam) ? parsed.exam : null;
+      }
+    } catch {
+      /* legacy plain-string preference */
+    }
+    return EXAM_ORDER.includes(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* Small building blocks                                               */
@@ -46,6 +75,7 @@ function FilterChip({ active, onClick, children }) {
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`group relative inline-flex min-h-[42px] shrink-0 items-center rounded-full border px-4 font-mono text-[13px] font-semibold transition-all duration-300 active:scale-95 ${
         active
@@ -68,15 +98,26 @@ function FilterChip({ active, onClick, children }) {
 /* Subject grid (/papers)                                              */
 /* ------------------------------------------------------------------ */
 
-function SubjectGrid() {
-  // Home search se aaya query (?q=) → pre-fill.
+function SubjectGrid({ onRetry }) {
+  // Home search se aaya query (?q=) → pre-fill, and keep reacting if the
+  // URL query changes while this page is already open.
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get("q") || "");
+  const qParam = searchParams.get("q") || "";
+  const [query, setQuery] = useState(qParam);
+  useEffect(() => {
+    setQuery(qParam);
+  }, [qParam]);
 
   // Subjects Firestore se (useSubjects hook) — active, code-wise sorted.
-  const { data: rawSubjects, loading } = useSubjects();
+  const { data: rawSubjects, loading, error } = useSubjects();
   const subjects = useMemo(
-    () => rawSubjects.map((s) => ({ ...s, codes: s.codes ?? [] })),
+    () =>
+      (Array.isArray(rawSubjects) ? rawSubjects : []).map((s) => ({
+        ...s,
+        name: str(s.name),
+        code: str(s.code),
+        codes: strArray(s.codes),
+      })),
     [rawSubjects]
   );
 
@@ -90,7 +131,7 @@ function SubjectGrid() {
       // Abbreviation match: "dsa" → "Data Structures and Algorithms"
       const abbr = s.name
         .split(/\s+/)
-        .filter((w) => !/^(and|of|the|for|in|on)$/i.test(w))
+        .filter((w) => w && !/^(and|of|the|for|in|on)$/i.test(w))
         .map((w) => w[0])
         .join("")
         .toLowerCase();
@@ -124,6 +165,22 @@ function SubjectGrid() {
       <div className="mt-6">
         {loading ? (
           <p className="text-sm text-text-dim">Loading archive subjects…</p>
+        ) : error ? (
+          <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
+            <p className="font-display text-lg font-bold text-text">
+              Couldn't Load Subjects
+            </p>
+            <p className="mt-1 text-sm text-text-dim">
+              Something went wrong while fetching the archive. Check your connection and try again.
+            </p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas"
+            >
+              Retry
+            </button>
+          </div>
         ) : filtered.length === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
@@ -171,7 +228,7 @@ function SubjectAiAnalysis({ papers }) {
       const totals = {};
       let analyzed = 0;
       for (const p of papers) {
-        if (p.examType !== exam || !p.aiAnalysis?.topics) continue;
+        if (p.examType !== exam || !Array.isArray(p.aiAnalysis?.topics)) continue;
         analyzed += 1;
         for (const t of p.aiAnalysis.topics) {
           const k = t.module;
@@ -184,9 +241,9 @@ function SubjectAiAnalysis({ papers }) {
               qnums: new Set(),
             };
           }
-          totals[k].sum += t.percentage;
+          totals[k].sum += Number.isFinite(Number(t.percentage)) ? Number(t.percentage) : 0;
           totals[k].n += 1;
-          (t.questionNumbers || []).forEach((q) => totals[k].qnums.add(q));
+          (Array.isArray(t.questionNumbers) ? t.questionNumbers : []).forEach((q) => totals[k].qnums.add(q));
         }
       }
       result[exam] = {
@@ -195,8 +252,8 @@ function SubjectAiAnalysis({ papers }) {
           .map((t) => ({
             module: t.module,
             moduleTitle: t.moduleTitle,
-            avg: Math.round(t.sum / t.n),
-            qnums: [...t.qnums].sort(),
+            avg: Math.min(100, Math.round(t.sum / Math.max(1, analyzed))),
+            qnums: [...t.qnums].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })),
           }))
           .sort((a, b) => b.avg - a.avg),
       };
@@ -209,7 +266,7 @@ function SubjectAiAnalysis({ papers }) {
   if (!hasAny) return null;
 
   const top = aggregate.topics[0];
-  const years = [...new Set(papers.filter((p) => p.examType === examTab).map((p) => p.year))].length;
+  const years = [...new Set(papers.filter((p) => p.examType === examTab && Array.isArray(p.aiAnalysis?.topics) && p.year != null).map((p) => p.year))].length;
 
   return (
     <section className="metallic-card mt-10 rounded-2xl p-5 md:mt-14 md:p-8">
@@ -227,6 +284,7 @@ function SubjectAiAnalysis({ papers }) {
           <button
             key={exam}
             type="button"
+            aria-pressed={examTab === exam}
             onClick={() => setExamTab(exam)}
             className={`inline-flex min-h-[42px] items-center rounded-full border px-4 py-1.5 font-mono text-[12px] font-semibold transition-all ${
               examTab === exam
@@ -304,47 +362,48 @@ function SubjectAiAnalysis({ papers }) {
 /* ------------------------------------------------------------------ */
 
 function groupPapers(papers, yearTab, examFilter, sort) {
+  const examOf = (p) => (EXAM_ORDER.includes(p.examType) ? p.examType : OTHER_EXAM);
   const filtered = papers.filter(
     (p) =>
       (yearTab === ALL || p.year === yearTab) &&
-      (examFilter === ALL || p.examType === examFilter)
+      (examFilter === ALL || examOf(p) === examFilter)
   );
+  const dl = (p) => Number(p.downloads) || 0;
   const sorted = [...filtered].sort((a, b) =>
-    sort === "downloads" ? b.downloads - a.downloads : b.year - a.year || b.downloads - a.downloads
+    sort === "downloads"
+      ? dl(b) - dl(a)
+      : (b.year ?? -Infinity) - (a.year ?? -Infinity) || dl(b) - dl(a)
   );
+  const groupsFor = (rows) =>
+    [...EXAM_ORDER, OTHER_EXAM]
+      .map((exam) => ({ exam, papers: rows.filter((p) => examOf(p) === exam) }))
+      .filter((g) => g.papers.length > 0);
 
   if (yearTab !== ALL) {
-    // single year → exam-type sub-groups
-    return [
-      {
-        year: yearTab,
-        groups: EXAM_ORDER.map((exam) => ({
-          exam,
-          papers: sorted.filter((p) => p.examType === exam),
-        })).filter((g) => g.papers.length > 0),
-      },
-    ];
+    // single year → exam-type sub-groups (unknown exam types under "Other")
+    return [{ year: yearTab, groups: groupsFor(sorted) }];
   }
   // all years → year sections, each with exam-type sub-groups
-  const years = [...new Set(sorted.map((p) => p.year))].sort((a, b) => b - a);
+  const years = [...new Set(sorted.map((p) => p.year))].sort(
+    (a, b) => (b ?? -Infinity) - (a ?? -Infinity)
+  );
   return years.map((year) => ({
     year,
-    groups: EXAM_ORDER.map((exam) => ({
-      exam,
-      papers: sorted.filter((p) => p.year === year && p.examType === exam),
-    })).filter((g) => g.papers.length > 0),
+    groups: groupsFor(sorted.filter((p) => p.year === year)),
   }));
 }
 
-function SubjectDetail({ subjectId }) {
+function SubjectDetail({ subjectId, onRetry }) {
   // Subject Firestore se — doc id YA course code dono chalte hain
   // (resolveSubject; inactive = not found).
   const [subject, setSubject] = useState(null);
   const [subjectLoading, setSubjectLoading] = useState(true);
+  const [subjectError, setSubjectError] = useState(false);
   const [resolvedId, setResolvedId] = useState(null);
   useEffect(() => {
     let cancelled = false;
     setSubjectLoading(true);
+    setSubjectError(false);
     setResolvedId(null);
     resolveSubject(subjectId)
       .then((s) => {
@@ -358,6 +417,7 @@ function SubjectDetail({ subjectId }) {
         if (!cancelled) {
           setSubject(null);
           setResolvedId(null);
+          setSubjectError(true);
           setSubjectLoading(false);
         }
       });
@@ -367,28 +427,41 @@ function SubjectDetail({ subjectId }) {
   }, [subjectId]);
 
   // Approved papers Firestore se (usePapers hook) — resolved doc id se.
-  const { data: rawPapers, loading: papersLoading } = usePapers(resolvedId);
+  const { data: rawPapers, loading: papersLoading, error: papersError } = usePapers(resolvedId);
   const papers = useMemo(
-    () => rawPapers.map((p) => ({ ...p, downloads: p.downloads ?? 0 })),
+    () =>
+      (Array.isArray(rawPapers) ? rawPapers : []).map((p) => ({
+        ...p,
+        downloads: Number(p.downloads) || 0,
+        year: Number.isFinite(Number(p.year)) && p.year != null && p.year !== ""
+          ? Number(p.year)
+          : null,
+      })),
     [rawPapers]
+  );
+  const hasOtherExam = useMemo(
+    () => papers.some((p) => !EXAM_ORDER.includes(p.examType)),
+    [papers]
   );
 
   const [yearTab, setYearTab] = useState(ALL);
   // Home search se aaya exam preference (?exam=) → pre-apply, phir clear.
+  const [searchParams] = useSearchParams();
   const [examFilter, setExamFilter] = useState(() => {
-    try {
-      const pref = sessionStorage.getItem("papervault:exam-pref");
-      if (pref) {
-        sessionStorage.removeItem("papervault:exam-pref");
-        if (EXAM_ORDER.includes(pref)) return pref;
-      }
-    } catch {}
-    return ALL;
+    // ?exam= on the URL wins; otherwise consume (and clear) the
+    // timestamped Home-search preference — stale prefs never apply.
+    const fromUrl = searchParams.get("exam");
+    const pref = consumeExamPref();
+    if (EXAM_ORDER.includes(fromUrl)) return fromUrl;
+    return pref ?? ALL;
   });
   const [sort, setSort] = useState("newest");
 
   const years = useMemo(
-    () => [...new Set(papers.map((p) => p.year))].sort((a, b) => b - a),
+    () =>
+      [...new Set(papers.map((p) => p.year))]
+        .filter((y) => y != null)
+        .sort((a, b) => b - a),
     [papers]
   );
   const sections = useMemo(
@@ -424,11 +497,22 @@ function SubjectDetail({ subjectId }) {
         </div>
         <div className="mt-4 rounded-xl border border-hairline bg-surface p-8 text-center">
           <p className="font-display text-lg font-bold text-text">
-            Subject Not Found
+            {subjectError ? "Couldn't Load This Subject" : "Subject Not Found"}
           </p>
           <p className="mt-1 text-sm text-text-dim">
-            This subject does not exist or has been archived.
+            {subjectError
+              ? "Something went wrong while fetching this subject. Check your connection and try again."
+              : "This subject does not exist or has been archived."}
           </p>
+          {subjectError && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas"
+            >
+              Retry
+            </button>
+          )}
         </div>
       </div>
     );
@@ -452,7 +536,7 @@ function SubjectDetail({ subjectId }) {
           {subject.name}
         </h1>
         <div className="mt-3 flex flex-wrap gap-1.5 md:mt-4 md:gap-2">
-          {(subject.codes ?? []).map((code) => (
+          {[...new Set(strArray(subject.codes))].map((code) => (
             <span
               key={code}
               className="inline-flex items-center rounded-full border border-hairline bg-surface px-3 py-1 font-mono text-[12px] font-semibold text-text md:px-3.5 md:py-1.5 md:text-[13px]"
@@ -503,6 +587,14 @@ function SubjectDetail({ subjectId }) {
               {exam}
             </FilterChip>
           ))}
+          {hasOtherExam && (
+            <FilterChip
+              active={examFilter === OTHER_EXAM}
+              onClick={() => setExamFilter(OTHER_EXAM)}
+            >
+              {OTHER_EXAM}
+            </FilterChip>
+          )}
         </div>
         <button
           type="button"
@@ -517,7 +609,23 @@ function SubjectDetail({ subjectId }) {
 
       {/* Papers */}
       <div className="mt-6">
-        {visibleCount === 0 ? (
+        {papersError ? (
+          <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
+            <p className="font-display text-lg font-bold text-text">
+              Couldn't Load Papers
+            </p>
+            <p className="mt-1 text-sm text-text-dim">
+              Something went wrong while fetching papers for this subject. Check your connection and try again.
+            </p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-[10px] bg-accent px-5 text-sm font-semibold text-canvas"
+            >
+              Retry
+            </button>
+          </div>
+        ) : visibleCount === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
               No papers found
@@ -535,11 +643,11 @@ function SubjectDetail({ subjectId }) {
         ) : (
           <div className="space-y-8">
             {sections.map((sec) => (
-              <section key={sec.year}>
+              <section key={sec.year ?? "unknown-year"}>
                 {yearTab === ALL && (
                   <div className="mb-3 flex items-baseline gap-2">
                     <h2 className="font-mono text-[15px] font-bold text-text">
-                      {sec.year}
+                      {sec.year ?? "Year unknown"}
                     </h2>
                     <span className="micro">
                       {sec.groups.reduce((n, g) => n + g.papers.length, 0)}{" "}
@@ -583,10 +691,19 @@ function SubjectDetail({ subjectId }) {
 /* ------------------------------------------------------------------ */
 
 export default function Papers({ subjectId = null }) {
+  // Bumping the key remounts the view, re-running its data hooks (retry).
+  const [retryKey, setRetryKey] = useState(0);
+  const onRetry = () => setRetryKey((k) => k + 1);
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-      <main>{subjectId ? <SubjectDetail subjectId={subjectId} /> : <SubjectGrid />}</main>
+      <main>
+        {subjectId ? (
+          <SubjectDetail key={retryKey} subjectId={subjectId} onRetry={onRetry} />
+        ) : (
+          <SubjectGrid key={retryKey} onRetry={onRetry} />
+        )}
+      </main>
     </div>
   );
 }

@@ -9,7 +9,7 @@
  * collection("papers"): updateDoc on edit, deleteDoc on delete.
  * Direct admin upload bypasses the queue — add form in Phase 2.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell, CodeChip, EmptyState, IcoSearch, IcoEdit, IcoTrash, IcoDoc } from "./adminUi.jsx";
 import {
   Button,
@@ -25,9 +25,11 @@ import { getAllPapers, getAllSubjects, updatePaper, deletePaper } from "../../fi
 const EXAMS = ["CAT-1", "CAT-2", "FAT", "Lab FAT"];
 
 function EditRow({ paper, onSave, onCancel }) {
-  const [examType, setExamType] = useState(paper.examType);
-  const [year, setYear] = useState(paper.year);
-  const [slot, setSlot] = useState(paper.slot);
+  // Legacy/bulk docs may carry examType "UNKNOWN" or year null; keep
+  // the current value selectable instead of silently rewriting it.
+  const [examType, setExamType] = useState(paper.examType ?? EXAMS[0]);
+  const [year, setYear] = useState(paper.year ?? "");
+  const [slot, setSlot] = useState(paper.slot ?? "");
   const [faculty, setFaculty] = useState(paper.faculty || "");
   const [saving, setSaving] = useState(false);
 
@@ -38,7 +40,7 @@ function EditRow({ paper, onSave, onCancel }) {
         <div>
           <FieldLabel>Exam</FieldLabel>
           <Select value={examType} onChange={(e) => setExamType(e.target.value)}>
-            {EXAMS.map((x) => (
+            {(EXAMS.includes(examType) ? EXAMS : [examType, ...EXAMS]).map((x) => (
               <option key={x} value={x}>
                 {x}
               </option>
@@ -52,7 +54,7 @@ function EditRow({ paper, onSave, onCancel }) {
             min="2020"
             max="2030"
             value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
+            onChange={(e) => setYear(e.target.value)}
             className="font-mono"
           />
         </div>
@@ -82,8 +84,21 @@ function EditRow({ paper, onSave, onCancel }) {
           className="flex-1"
           disabled={saving}
           onClick={async () => {
+            if (saving) return;
             setSaving(true);
-            await onSave(paper.id, { examType, year, slot, faculty });
+            try {
+              // onSave resolves false on failure; the editor then
+              // stays open (parent only closes on success) with the
+              // admin's edits intact.
+              await onSave(paper.id, {
+                examType,
+                year: year === "" ? null : Number(year),
+                slot: slot.trim(),
+                faculty: faculty.trim(),
+              });
+            } finally {
+              setSaving(false);
+            }
           }}
         >
           {saving ? "Saving…" : "Save"}
@@ -102,13 +117,17 @@ export default function PapersManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const deletingRef = useRef(null);
+
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
         const [papers, subjects] = await Promise.all([
           getAllPapers(),
           getAllSubjects(),
         ]);
+        if (cancelled) return;
         setRows(papers);
         const map = {};
         subjects.forEach((s) => {
@@ -116,13 +135,18 @@ export default function PapersManager() {
         });
         setSubjectMap(map);
       } catch (e) {
-        setError(
-          e?.message ? `Failed to load papers: ${e.message}` : "Failed to load papers."
-        );
+        if (!cancelled) {
+          setError(
+            e?.message ? `Failed to load papers: ${e.message}` : "Failed to load papers."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const filtered = useMemo(() => {
@@ -144,25 +168,34 @@ export default function PapersManager() {
     try {
       await updatePaper(id, patch);
       setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      setEditing(null);
+      return true;
     } catch (e) {
+      // Keep the editor open on failure so edits aren't lost.
+      console.error("[PapersManager] save failed:", e);
       setError(
         e?.message ? `Failed to save edits: ${e.message}` : "Failed to save edits."
       );
+      return false;
     }
-    setEditing(null);
   };
 
   const doDelete = async (id) => {
+    if (deletingRef.current) return;
+    deletingRef.current = id;
     setError("");
     try {
       await deletePaper(id);
       setRows((rs) => rs.filter((r) => r.id !== id));
+      setDeleting(null);
     } catch (e) {
+      console.error("[PapersManager] delete failed:", e);
       setError(
         e?.message ? `Failed to delete paper: ${e.message}` : "Failed to delete paper."
       );
+    } finally {
+      deletingRef.current = null;
     }
-    setDeleting(null);
   };
 
   return (

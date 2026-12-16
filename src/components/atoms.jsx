@@ -3,7 +3,39 @@
  * 100% original. Mobile-first primitives: buttons, cards, chips,
  * inputs, badges, labels. Inline SVG only — no emoji.
  */
+import { Children, cloneElement, isValidElement, useId } from "react";
 import Icon from "./Icon.jsx";
+
+/**
+ * Wire a label to its field: if children is a single element without an
+ * id, clone it with the generated id (+ aria-describedby for hint/error).
+ * Non-element / multi-child content is returned untouched.
+ */
+function associateField(children, id, describedBy) {
+  const only = Children.count(children) === 1 ? Children.only(children) : null;
+  // Only DOM elements and our own input atoms accept id/aria-describedby;
+  // composite children (e.g. ExamChips radiogroup) are left untouched so
+  // the label never points at a non-existent id.
+  const labelable =
+    isValidElement(only) &&
+    (typeof only.type === "string" ||
+      only.type === Input ||
+      only.type === TextArea ||
+      only.type === Select);
+  if (!labelable) return { field: children, fieldId: undefined };
+  const fieldId = only.props.id ?? id;
+  const extra = {};
+  if (!only.props.id) extra.id = fieldId;
+  if (describedBy) {
+    extra["aria-describedby"] = [only.props["aria-describedby"], describedBy]
+      .filter(Boolean)
+      .join(" ");
+  }
+  return {
+    field: Object.keys(extra).length ? cloneElement(only, extra) : only,
+    fieldId,
+  };
+}
 
 // ---------- shared ----------
 const focusRing =
@@ -57,8 +89,8 @@ export function Chip({ active = false, className = "", children, ...props }) {
           ? "border-accent text-accent bg-accent/10"
           : "border-hairline text-text-dim hover:text-text hover:border-text-dim"
       } ${className}`}
-      aria-pressed={active}
       {...props}
+      aria-pressed={active}
     >
       {children}
     </button>
@@ -66,7 +98,7 @@ export function Chip({ active = false, className = "", children, ...props }) {
 }
 
 // ---------- Form atoms ----------
-const inputBase = `w-full ${minTouch} rounded-[10px] bg-surface-plus border border-hairline text-text placeholder:text-text-dim/80 px-4 text-sm transition-colors hover:border-text-dim/50 focus:border-accent ${focusRing}`;
+const inputBase = `w-full ${minTouch} rounded-[10px] bg-surface-plus border border-hairline text-text placeholder:text-text-dim px-4 text-sm transition-colors hover:border-text-dim/50 focus:border-accent ${focusRing}`;
 
 export function Input({ className = "", ...props }) {
   return <input className={`${inputBase} ${className}`} {...props} />;
@@ -108,21 +140,29 @@ export function Select({ className = "", children, ...props }) {
 //   1) <FieldLabel>Label text</FieldLabel>              — children is the label (admin pages)
 //   2) <FieldLabel label="..." hint="..." error="...">  — children is the field (Upload page)
 export function FieldLabel({ htmlFor, label, hint, error, children, className = "" }) {
+  const autoId = useId();
   if (label !== undefined) {
+    const hintId = hint && !error ? `${autoId}-hint` : undefined;
+    const errorId = error ? `${autoId}-error` : undefined;
+    const { field, fieldId } = associateField(
+      children,
+      htmlFor ?? autoId,
+      errorId ?? hintId
+    );
     return (
       <div className={className}>
         <label
-          htmlFor={htmlFor}
+          htmlFor={htmlFor ?? fieldId}
           className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-text-dim"
         >
           {label}
         </label>
-        {children}
+        {field}
         {hint && !error && (
-          <p className="mt-1 text-xs leading-relaxed text-text-dim">{hint}</p>
+          <p id={hintId} className="mt-1 text-xs leading-relaxed text-text-dim">{hint}</p>
         )}
         {error && (
-          <p className="mt-1 text-xs font-medium text-brick" role="alert">
+          <p id={errorId} className="mt-1 text-xs font-medium text-brick" role="alert">
             {error}
           </p>
         )}
@@ -277,7 +317,7 @@ export function ProgressSteps({ steps, current, state }) {
                 ? "border-accent-dim bg-accent/5"
                 : done
                   ? "border-hairline"
-                  : "border-hairline opacity-50"
+                  : "border-hairline"
             }`}
           >
             <span
@@ -365,15 +405,19 @@ export function OutcomeIcon({ tone = "success", children }) {
 }
 
 export function Field({ label, hint, error, children }) {
+  const autoId = useId();
+  const hintId = hint && !error ? `${autoId}-hint` : undefined;
+  const errorId = error ? `${autoId}-error` : undefined;
+  const { field, fieldId } = associateField(children, autoId, errorId ?? hintId);
   return (
     <div>
-      <label className="micro mb-2 block">{label}</label>
-      {children}
+      <label htmlFor={fieldId} className="micro mb-2 block">{label}</label>
+      {field}
       {hint && !error && (
-        <p className="mt-1.5 text-xs text-text-dim">{hint}</p>
+        <p id={hintId} className="mt-1.5 text-xs text-text-dim">{hint}</p>
       )}
       {error && (
-        <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-brick">
+        <p id={errorId} role="alert" className="mt-1.5 flex items-center gap-1 text-xs font-medium text-brick">
           <Icon name="close" size={12} />
           {error}
         </p>

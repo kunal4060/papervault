@@ -1,5 +1,10 @@
+# NOTE: crawlers only read robots.txt at the DOMAIN root
+# (kunal4060.github.io/robots.txt), which this project site cannot
+# control — this file under /papervault/ is not fetched by search
+# engines, so these rules are documentation, not enforcement.
+# Admin pages instead carry noindex via the SPA route meta / login gate.
 User-agent: *
 Allow: /
-Disallow: /admin
+Disallow: /papervault/admin
 
 Sitemap: https://kunal4060.github.io/papervault/sitemap.xml

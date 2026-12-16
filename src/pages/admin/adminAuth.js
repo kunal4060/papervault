@@ -11,7 +11,7 @@
  *   3. Set field `role` = "admin".
  *   4. Now /admin works with full permissions.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   onAuthChanged,
   signInWithGoogle,
@@ -28,17 +28,23 @@ export function useAdminAuth() {
   const [user, setUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState(null);
+  const signingInRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
+    // Latest auth event wins: a slow role fetch for a previous user
+    // must not overwrite the current user's admin state.
+    let seq = 0;
     const unsub = onAuthChanged(async (u) => {
+      const mySeq = ++seq;
       if (cancelled) return;
       setUser(u);
       if (u) {
         try {
           const role = await getUserRole(u.uid);
-          if (cancelled) return;
+          if (cancelled || mySeq !== seq) return;
           if (role === "admin") {
             setIsAdmin(true);
             setError(null);
@@ -47,7 +53,7 @@ export function useAdminAuth() {
             setError("not-admin");
           }
         } catch (e) {
-          if (cancelled) return;
+          if (cancelled || mySeq !== seq) return;
           setIsAdmin(false);
           setError(e);
         }
@@ -55,7 +61,7 @@ export function useAdminAuth() {
         setIsAdmin(false);
         setError(null);
       }
-      setLoading(false);
+      if (!cancelled && mySeq === seq) setLoading(false);
     });
     return () => {
       cancelled = true;
@@ -66,25 +72,38 @@ export function useAdminAuth() {
   }, []);
 
   const signIn = useCallback(async () => {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
+    setSigningIn(true);
     setError(null);
     try {
       await signInWithGoogle();
     } catch (e) {
       // User closed the popup — not an error worth showing.
       if (e?.code !== "auth/popup-closed-by-user") setError(e);
+    } finally {
+      signingInRef.current = false;
+      setSigningIn(false);
     }
   }, []);
 
   const signOut = useCallback(async () => {
     try {
       await signOutUser();
-    } finally {
       setUser(null);
       setIsAdmin(false);
+      setError(null);
+      return true;
+    } catch (e) {
+      // Keep the session state truthful if sign-out actually failed;
+      // the auth listener will also re-emit the still-signed-in user.
+      console.error("[adminAuth] sign-out failed:", e);
+      setError(e);
+      return false;
     }
   }, []);
 
-  return { user, isAdmin, loading, error, signIn, signOut };
+  return { user, isAdmin, loading, signingIn, error, signIn, signOut };
 }
 
 /* Back-compat stubs — the old mock API. Kept so stale imports don't crash;

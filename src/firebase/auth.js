@@ -6,7 +6,7 @@
  */
 import { auth, googleProvider, db } from "./config.js";
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 
 function toPublicUser(fbUser) {
   return {
@@ -39,9 +39,13 @@ export async function signOutUser() {
  */
 export async function ensureUserDoc(user) {
   const ref = doc(db, "users", user.uid);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    await setDoc(ref, {
+  // Transaction, not get-then-set: a plain setDoc after a stale "missing"
+  // read could overwrite a doc created/promoted concurrently (resetting
+  // role to "user" and uploadCount to 0).
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists()) return snap.data();
+    const data = {
       uid: user.uid,
       name: user.name ?? "",
       email: user.email ?? "",
@@ -49,9 +53,10 @@ export async function ensureUserDoc(user) {
       role: "user", // default — admin upgrades from console / admin panel
       uploadCount: 0,
       createdAt: serverTimestamp(),
-    });
-  }
-  return (await getDoc(ref)).data();
+    };
+    tx.set(ref, data);
+    return data;
+  });
 }
 
 /**
@@ -68,7 +73,9 @@ export async function getUserRole(uid) {
  * @param {(user: Object|null) => void} cb
  */
 export function onAuthChanged(cb) {
-  return onAuthStateChanged(auth, (fbUser) =>
-    cb(fbUser ? toPublicUser(fbUser) : null)
+  return onAuthStateChanged(
+    auth,
+    (fbUser) => cb(fbUser ? toPublicUser(fbUser) : null, null),
+    (err) => cb(null, err)
   );
 }

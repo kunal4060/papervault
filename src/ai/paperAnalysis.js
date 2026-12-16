@@ -79,10 +79,11 @@ Map EVERY question to a syllabus module. Be precise with question numbers.`;
  * @returns {Omit<PaperAnalysis,"analyzedAt">}
  */
 function sanitizeAnalysis(raw, syllabusModules) {
+  const safeRaw = raw && typeof raw === "object" ? raw : {};
   const moduleTitles = new Map(syllabusModules.map((m) => [m.number, m.title]));
 
-  const topics = (Array.isArray(raw.topics) ? raw.topics : [])
-    .filter((t) => typeof t?.module === "number")
+  const topics = (Array.isArray(safeRaw.topics) ? safeRaw.topics : [])
+    .filter((t) => typeof t?.module === "number" && Number.isFinite(t.module))
     .map((t) => ({
       module: t.module,
       moduleTitle: String(
@@ -90,10 +91,15 @@ function sanitizeAnalysis(raw, syllabusModules) {
       ),
       percentage: clampNum(t.percentage, 0, 100),
       questionCount: Math.max(0, Math.round(Number(t.questionCount) || 0)),
-      questionNumbers: (Array.isArray(t.questionNumbers)
-        ? t.questionNumbers
-        : []
-      ).map(String).slice(0, 30),
+      // Dedupe + numeric sort so Q2 comes before Q10 (lexicographic sort
+      // put "Q10" before "Q2").
+      questionNumbers: [
+        ...new Set(
+          (Array.isArray(t.questionNumbers) ? t.questionNumbers : []).map(String)
+        ),
+      ]
+        .sort(compareQuestionLabels)
+        .slice(0, 30),
     }))
     .sort((a, b) => b.percentage - a.percentage);
 
@@ -105,16 +111,26 @@ function sanitizeAnalysis(raw, syllabusModules) {
     });
   }
 
-  const patterns = raw.patterns && typeof raw.patterns === "object" ? raw.patterns : {};
+  const patterns =
+    safeRaw.patterns && typeof safeRaw.patterns === "object"
+      ? safeRaw.patterns
+      : {};
+  // Marks histogram: keep only finite, non-negative numeric counts.
+  const marks = {};
+  if (patterns.marks && typeof patterns.marks === "object") {
+    for (const [k, v] of Object.entries(patterns.marks)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) marks[String(k)] = n;
+    }
+  }
   return {
     topics,
     patterns: {
-      marks:
-        patterns.marks && typeof patterns.marks === "object" ? patterns.marks : {},
+      marks,
       types: (Array.isArray(patterns.types) ? patterns.types : []).map(String),
     },
-    syllabusCoverage: String(raw.syllabusCoverage || "").slice(0, 500),
-    tip: String(raw.tip || "").slice(0, 300),
+    syllabusCoverage: String(safeRaw.syllabusCoverage || "").slice(0, 500),
+    tip: String(safeRaw.tip || "").slice(0, 300),
   };
 }
 
@@ -125,24 +141,42 @@ function sanitizeAnalysis(raw, syllabusModules) {
  * @param {Array<Omit<PaperAnalysis,"analyzedAt">>} analyses
  * @param {SyllabusModule[]} syllabusModules
  * @returns {Array<{module:number, moduleTitle:string, avgPercentage:number,
- *   papersCovered:number, commonQuestions:string[]}>}
+ *   papersCovered:number, papersAnalyzed:number, commonQuestions:string[]}>}
+ *   avgPercentage divides by papersAnalyzed (all analysed papers), while
+ *   papersCovered counts only papers where the module appeared.
  */
 export function aggregateSubjectTrend(analyses, syllabusModules) {
-  const moduleTitles = new Map(syllabusModules.map((m) => [m.number, m.title]));
+  const moduleTitles = new Map(
+    (Array.isArray(syllabusModules) ? syllabusModules : []).map((m) => [
+      m.number,
+      m.title,
+    ])
+  );
   /** @type {Map<number, {sum:number, n:number, qCounts:Map<string,number>}>} */
   const acc = new Map();
+  // Denominator for module averages = papers actually ANALYSED (with a
+  // topics array), not just papers where the module happened to appear —
+  // dividing by appearances inflated modules absent from most papers.
+  let papersAnalyzed = 0;
 
-  for (const a of analyses) {
-    for (const t of a.topics || []) {
+  for (const a of Array.isArray(analyses) ? analyses : []) {
+    if (!a || !Array.isArray(a.topics)) continue;
+    papersAnalyzed += 1;
+    for (const t of a.topics) {
+      if (!t || !Number.isFinite(t.module)) continue;
       let e = acc.get(t.module);
       if (!e) {
         e = { sum: 0, n: 0, qCounts: new Map() };
         acc.set(t.module, e);
       }
-      e.sum += t.percentage || 0;
+      const pct = Number(t.percentage);
+      e.sum += Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
       e.n += 1;
-      for (const q of t.questionNumbers || []) {
-        e.qCounts.set(q, (e.qCounts.get(q) || 0) + 1);
+      for (const q of Array.isArray(t.questionNumbers)
+        ? t.questionNumbers
+        : []) {
+        const label = String(q);
+        e.qCounts.set(label, (e.qCounts.get(label) || 0) + 1);
       }
     }
   }
@@ -151,16 +185,27 @@ export function aggregateSubjectTrend(analyses, syllabusModules) {
     .map(([module, e]) => ({
       module,
       moduleTitle: moduleTitles.get(module) || `Module ${module}`,
-      avgPercentage: Math.round(e.sum / Math.max(1, e.n)),
+      avgPercentage:
+        papersAnalyzed > 0 ? Math.round(e.sum / papersAnalyzed) : 0,
       papersCovered: e.n,
-      // Question labels appearing in 2+ papers = recurring pattern.
+      papersAnalyzed,
+      // Question labels appearing in 2+ papers = recurring pattern;
+      // ties break by numeric question order (Q2 before Q10).
       commonQuestions: [...e.qCounts.entries()]
         .filter(([, c]) => c >= 2)
-        .sort((a, b) => b[1] - a[1])
+        .sort((a, b) => b[1] - a[1] || compareQuestionLabels(a[0], b[0]))
         .slice(0, 6)
         .map(([q]) => q),
     }))
     .sort((a, b) => b.avgPercentage - a.avgPercentage);
+}
+
+/** Numeric-aware compare for labels like "Q2" vs "Q10" (fallback: alpha). */
+function compareQuestionLabels(a, b) {
+  const na = Number(String(a).match(/\d+/)?.[0]);
+  const nb = Number(String(b).match(/\d+/)?.[0]);
+  if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+  return String(a).localeCompare(String(b));
 }
 
 function clampNum(v, lo, hi) {

@@ -25,8 +25,12 @@ export default function Dashboard() {
   const [topPapers, setTopPapers] = useState([]);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
+        // NOTE: db.js exposes no count-only helpers (getCountFromServer),
+        // so these still read whole collections; only .length is used
+        // for pending/reports/users. Needs a db.js helper to fix.
         const [s, pending, reports, users, trending] = await Promise.all([
           getStats(),
           getPendingUploads(),
@@ -34,19 +38,25 @@ export default function Dashboard() {
           getUsers(),
           getTrendingPapers(5),
         ]);
+        if (cancelled) return;
         setStats(s);
         setPendingCount(pending.length);
         setReportsCount(reports.length);
         setUsersCount(users.length);
         setTopPapers(trending);
       } catch (e) {
-        setError(
-          e?.message ? `Failed to load dashboard: ${e.message}` : "Failed to load dashboard."
-        );
+        if (!cancelled) {
+          setError(
+            e?.message ? `Failed to load dashboard: ${e.message}` : "Failed to load dashboard."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (

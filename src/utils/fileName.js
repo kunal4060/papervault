@@ -15,12 +15,15 @@
  */
 export function buildPaperFileName(code, examType, year, slot) {
   const clean = (s) =>
-    String(s)
+    String(s ?? "")
       .trim()
       .replace(/\s+/g, "_") // "Lab FAT" → "Lab_FAT"
       .replace(/[^A-Za-z0-9_-]/g, "")
+      .replace(/^_+|_+$/g, "")
       .toUpperCase();
-  return `${clean(code)}_${clean(examType)}_${clean(year)}_${clean(slot)}.pdf`;
+  // Drop empty segments instead of emitting "___.pdf" for missing fields.
+  const parts = [code, examType, year, slot].map(clean).filter(Boolean);
+  return `${parts.length ? parts.join("_") : "paper"}.pdf`;
 }
 
 /**
@@ -29,7 +32,8 @@ export function buildPaperFileName(code, examType, year, slot) {
  * @param {string} fileName
  */
 export function parsePaperFileName(fileName) {
-  const m = /^([A-Z0-9]+)_([A-Z0-9_-]+)_(\d{4})_([A-Z0-9]+)\.pdf$/i.exec(
+  if (typeof fileName !== "string") return null;
+  const m = /^([A-Z0-9]+)_([A-Z0-9_-]+)_(\d{4})_([A-Z0-9-]+)\.pdf$/i.exec(
     fileName.trim()
   );
   if (!m) return null;

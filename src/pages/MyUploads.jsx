@@ -60,6 +60,7 @@ function formatSize(bytes) {
 }
 
 function UploadRow({ upload, subject }) {
+  const navigate = useNavigate();
   const rejected = upload.status === "rejected";
   const approved = upload.status === "approved";
 
@@ -127,7 +128,7 @@ function UploadRow({ upload, subject }) {
             className="!min-h-[44px] !px-4 !text-[13px]"
             onClick={() => {
               navigate(upload.paperId
-                ? `/paper/${upload.paperId}`
+                ? `/paper/${encodeURIComponent(upload.paperId)}`
                 : `/papers`);
             }}
           >
@@ -158,6 +159,8 @@ export default function MyUploads() {
   const [uploads, setUploads] = useState([]);
   const [subjectMap, setSubjectMap] = useState(new Map());
   const [listLoading, setListLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!user) {
@@ -166,6 +169,7 @@ export default function MyUploads() {
     }
     let cancelled = false;
     setListLoading(true);
+    setLoadError(false);
     (async () => {
       try {
         const [rows, subs] = await Promise.all([
@@ -173,10 +177,11 @@ export default function MyUploads() {
           getSubjects(),
         ]);
         if (cancelled) return;
-        setUploads(rows);
-        setSubjectMap(new Map(subs.map((s) => [s.id, s])));
+        setUploads(Array.isArray(rows) ? rows : []);
+        setSubjectMap(new Map((Array.isArray(subs) ? subs : []).map((s) => [s.id, s])));
       } catch (err) {
         console.error("[MyUploads] load failed:", err);
+        if (!cancelled) setLoadError(true);
       } finally {
         if (!cancelled) setListLoading(false);
       }
@@ -184,7 +189,15 @@ export default function MyUploads() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, reloadKey]);
+
+  const safeSignIn = () => {
+    try {
+      Promise.resolve(signIn()).catch(() => {});
+    } catch {
+      /* authError surfaces the failure */
+    }
+  };
 
   if (loading) {
     return (
@@ -198,7 +211,7 @@ export default function MyUploads() {
     return (
       <div className="min-h-screen bg-canvas text-text">
         <Navbar />
-        <LoginGate onSignIn={signIn} actionText="to view your upload history" error={authError} />
+        <LoginGate onSignIn={safeSignIn} actionText="to view your upload history" error={authError} />
       </div>
     );
   }
@@ -214,7 +227,9 @@ export default function MyUploads() {
             My <span className="hl-soft">Uploads</span>
           </h1>
           <p className="mt-2 text-sm text-text-dim lg:text-[15px]">
-            {uploads.length === 0
+            {listLoading || loadError
+              ? "All papers you submit will appear here."
+              : uploads.length === 0
               ? "All papers you submit will appear here."
               : `${uploads.length} submission${uploads.length > 1 ? "s" : ""} recorded`}
           </p>
@@ -233,6 +248,18 @@ export default function MyUploads() {
         <div className="py-20 text-center">
           <span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-hairline border-t-accent" />
         </div>
+      ) : loadError ? (
+        <Card className="p-10 text-center lg:mx-auto lg:max-w-md lg:p-12">
+          <h2 className="font-display text-lg font-bold text-text">
+            Couldn't Load Your Uploads
+          </h2>
+          <p className="mx-auto mt-2 max-w-xs text-sm text-text-dim">
+            Something went wrong while fetching your submission history. Check your connection and try again.
+          </p>
+          <Button className="mt-6" onClick={() => setReloadKey((k) => k + 1)}>
+            Retry
+          </Button>
+        </Card>
       ) : uploads.length === 0 ? (
         <Card className="p-10 text-center lg:mx-auto lg:max-w-md lg:p-12">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-hairline bg-canvas text-text-dim">

@@ -6,7 +6,7 @@
  * Exam type dropdown + start/end date pickers + optional custom label.
  * Save → doc("settings", "examCountdown"). Home banner reads it live.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell } from "./adminUi.jsx";
 import {
   Button,
@@ -28,8 +28,16 @@ import {
 
 const EXAM_TYPES = ["CAT-1", "CAT-2", "FAT", "Lab FAT"];
 const MODES = [
-  { id: "ai", label: "AI Automated", hint: "AI auto-approves verified unique papers with an AI badge in moderation." },
-  { id: "manual", label: "Manual Review", hint: "All submissions require explicit admin approval before publishing." },
+  {
+    id: "ai",
+    label: "AI Automated",
+    hint: "AI checks submissions for duplicates and flags verified unique papers as \u201CAI Approved\u201D in moderation. An admin still confirms before anything is published — AI never publishes on its own.",
+  },
+  {
+    id: "manual",
+    label: "Manual Review",
+    hint: "All submissions wait in the moderation queue for explicit admin approval before publishing.",
+  },
 ];
 
 export default function ExamSettings() {
@@ -45,6 +53,10 @@ export default function ExamSettings() {
   // Moderation mode (AI vs Manual)
   const [mode, setMode] = useState(DEFAULT_MODERATION.mode);
   const [modeSaving, setModeSaving] = useState(false);
+  const [pendingMode, setPendingMode] = useState(null);
+  const timersRef = useRef([]);
+  const later = (fn) => timersRef.current.push(setTimeout(fn, 2500));
+  useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
   const [modeSaved, setModeSaved] = useState(false);
   const [modeError, setModeError] = useState("");
 
@@ -88,7 +100,7 @@ export default function ExamSettings() {
         label: label.trim(),
       });
       setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      later(() => setSaved(false));
     } catch (e) {
       setError(e?.message ? `Failed to save settings: ${e.message}` : "Failed to save settings.");
     } finally {
@@ -99,17 +111,22 @@ export default function ExamSettings() {
   const saveMode = async (next) => {
     if (modeSaving || next === mode) return;
     setModeSaving(true);
+    setPendingMode(next);
     setModeError("");
     setModeSaved(false);
     try {
+      // Writes settings/moderation { mode } (db.js saveModerationMode);
+      // the selected card only flips once the write has landed.
       await saveModerationMode(next);
       setMode(next);
       setModeSaved(true);
-      setTimeout(() => setModeSaved(false), 2500);
+      later(() => setModeSaved(false));
     } catch (e) {
+      console.error("[ExamSettings] moderation mode save failed:", e);
       setModeError(e?.message ? `Failed to save mode: ${e.message}` : "Failed to save mode.");
     } finally {
       setModeSaving(false);
+      setPendingMode(null);
     }
   };
 
@@ -224,7 +241,7 @@ export default function ExamSettings() {
           )}
           {modeSaved && (
             <div className="mt-3 rounded-[10px] border border-moss/40 bg-moss/5 px-4 py-3 text-sm text-moss">
-              Moderation mode saved — subsequent uploads will follow this policy.
+              Moderation mode saved.
             </div>
           )}
 
@@ -246,7 +263,7 @@ export default function ExamSettings() {
                 >
                   <p className={`text-sm font-bold ${isActive ? "text-accent" : "text-text"}`}>
                     {m.label}
-                    {isActive && modeSaving && "…"}
+                    {pendingMode === m.id && "…"}
                   </p>
                   <p className="mt-1 text-xs leading-relaxed text-text-dim">{m.hint}</p>
                 </button>
@@ -254,7 +271,8 @@ export default function ExamSettings() {
             })}
           </div>
           <p className="mt-3 text-xs text-text-dim">
-            Note: If AI services are unreachable, submissions gracefully fall back to manual review.
+            Note: In AI mode, if AI services are unreachable, submissions fall back to the manual
+            moderation queue. Either way, a paper is published only after admin approval.
           </p>
         </Card>
       )}

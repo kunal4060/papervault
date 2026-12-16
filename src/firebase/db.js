@@ -14,6 +14,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getCountFromServer,
   addDoc,
   setDoc,
   updateDoc,
@@ -22,6 +23,7 @@ import {
   where,
   orderBy,
   limit,
+  limitToLast,
   onSnapshot,
   serverTimestamp,
   arrayUnion,
@@ -30,6 +32,23 @@ import {
 
 const toRow = (d) => ({ id: d.id, ...d.data() });
 
+// Sanity caps on whole-collection reads. These are deliberately generous
+// (well above current scale: ~261 subjects / ~5.1k papers) so admin
+// screens that legitimately need every row (dedupe, managers, counts
+// derived from .length) keep working, while a runaway collection can't
+// make a single read unbounded. True pagination needs UI changes.
+const CAP = {
+  subjects: 2000,
+  papersAll: 10000,
+  papersPerSubject: 1000,
+  notesAll: 5000,
+  notesPerSubject: 1000,
+  uploads: 1000,
+  requests: 500,
+  users: 2000,
+  reports: 1000,
+};
+
 /* ------------------------------------------------------------------ */
 /* Subjects (§3.1)                                                     */
 /* ------------------------------------------------------------------ */
@@ -37,7 +56,11 @@ const toRow = (d) => ({ id: d.id, ...d.data() });
 /** All active subjects, ordered by primary code. */
 export async function getSubjects() {
   const snap = await getDocs(
-    query(collection(db, "subjects"), where("active", "==", true))
+    query(
+      collection(db, "subjects"),
+      where("active", "==", true),
+      limit(CAP.subjects)
+    )
   );
   return snap.docs
     .map(toRow)
@@ -46,7 +69,9 @@ export async function getSubjects() {
 
 /** All subjects including inactive (admin). */
 export async function getAllSubjects() {
-  const snap = await getDocs(collection(db, "subjects"));
+  const snap = await getDocs(
+    query(collection(db, "subjects"), limit(CAP.subjects))
+  );
   return snap.docs
     .map(toRow)
     .sort((a, b) => String(a.code ?? "").localeCompare(String(b.code ?? "")));
@@ -147,7 +172,14 @@ export async function saveSyllabus(subjectId, { modules, pdfUrl }) {
 export async function getPapers(subjectId, filters = {}) {
   const { year, examType, slot } = filters;
   const snap = await getDocs(
-    query(collection(db, "papers"), where("subjectId", "==", subjectId))
+    query(
+      collection(db, "papers"),
+      where("subjectId", "==", subjectId),
+      // Required by firestore.rules papers-read (approved/owner/mod):
+      // an unconstrained query is denied for public users.
+      where("status", "==", "approved"),
+      limit(CAP.papersPerSubject)
+    )
   );
   return snap.docs
     .map(toRow)
@@ -158,7 +190,10 @@ export async function getPapers(subjectId, filters = {}) {
         (examType ? p.examType === examType : true) &&
         (slot ? p.slot === slot : true)
     )
-    .sort((a, b) => b.year - a.year || (b.downloads ?? 0) - (a.downloads ?? 0));
+    .sort(
+      (a, b) =>
+        (b.year ?? 0) - (a.year ?? 0) || (b.downloads ?? 0) - (a.downloads ?? 0)
+    );
 }
 
 /** Single paper by id (any status — detail page is public). */
@@ -169,16 +204,25 @@ export async function getPaper(id) {
 
 /** All papers, any status (admin). */
 export async function getAllPapers() {
-  const snap = await getDocs(collection(db, "papers"));
+  const snap = await getDocs(
+    query(collection(db, "papers"), limit(CAP.papersAll))
+  );
   return snap.docs
     .map(toRow)
-    .sort((a, b) => b.year - a.year || (b.downloads ?? 0) - (a.downloads ?? 0));
+    .sort(
+      (a, b) =>
+        (b.year ?? 0) - (a.year ?? 0) || (b.downloads ?? 0) - (a.downloads ?? 0)
+    );
 }
 
 /** Papers awaiting moderation (admin). */
 export async function getPendingPapers() {
   const snap = await getDocs(
-    query(collection(db, "papers"), where("status", "==", "pending"))
+    query(
+      collection(db, "papers"),
+      where("status", "==", "pending"),
+      limit(CAP.uploads)
+    )
   );
   return snap.docs.map(toRow).sort((a, b) => {
     const ta = a.createdAt?.toMillis?.() ?? 0;
@@ -233,7 +277,11 @@ export async function bumpViews(id) {
 /** Notes for a subject, ordered by syllabus module. */
 export async function getNotes(subjectId) {
   const snap = await getDocs(
-    query(collection(db, "notes"), where("subjectId", "==", subjectId))
+    query(
+      collection(db, "notes"),
+      where("subjectId", "==", subjectId),
+      limit(CAP.notesPerSubject)
+    )
   );
   return snap.docs
     .map(toRow)
@@ -242,7 +290,9 @@ export async function getNotes(subjectId) {
 
 /** All notes (admin). */
 export async function getAllNotes() {
-  const snap = await getDocs(collection(db, "notes"));
+  const snap = await getDocs(
+    query(collection(db, "notes"), limit(CAP.notesAll))
+  );
   return snap.docs.map(toRow);
 }
 
@@ -267,7 +317,11 @@ export async function deleteNote(id) {
 /** Upload history for one user, newest first. */
 export async function getMyUploads(uid) {
   const snap = await getDocs(
-    query(collection(db, "uploads"), where("userId", "==", uid))
+    query(
+      collection(db, "uploads"),
+      where("userId", "==", uid),
+      limit(CAP.uploads)
+    )
   );
   return snap.docs.map(toRow).sort((a, b) => {
     const ta = a.createdAt?.toMillis?.() ?? 0;
@@ -289,7 +343,11 @@ export async function createUpload(data) {
 /** Uploads awaiting moderation (admin): manual-pending + AI-approved. Newest first. */
 export async function getPendingUploads() {
   const snap = await getDocs(
-    query(collection(db, "uploads"), where("status", "in", ["pending", "ai_approved"]))
+    query(
+      collection(db, "uploads"),
+      where("status", "in", ["pending", "ai_approved"]),
+      limit(CAP.uploads)
+    )
   );
   return snap.docs.map(toRow).sort((a, b) => {
     const ta = a.createdAt?.toMillis?.() ?? 0;
@@ -306,7 +364,11 @@ export async function updateUpload(id, patch) {
 /** Rejected uploads (admin history). Newest first. */
 export async function getRejectedUploads() {
   const snap = await getDocs(
-    query(collection(db, "uploads"), where("status", "==", "rejected"))
+    query(
+      collection(db, "uploads"),
+      where("status", "==", "rejected"),
+      limit(CAP.uploads)
+    )
   );
   return snap.docs.map(toRow).sort((a, b) => {
     const ta = a.createdAt?.toMillis?.() ?? 0;
@@ -322,7 +384,11 @@ export async function getRejectedUploads() {
 /** All paper requests, newest first. */
 export async function getRequests() {
   const snap = await getDocs(
-    query(collection(db, "requests"), orderBy("createdAt", "desc"))
+    query(
+      collection(db, "requests"),
+      orderBy("createdAt", "desc"),
+      limit(CAP.requests)
+    )
   );
   return snap.docs.map(toRow);
 }
@@ -353,7 +419,7 @@ export async function upvoteRequest(requestId, uid) {
 
 /** All users (admin). */
 export async function getUsers() {
-  const snap = await getDocs(collection(db, "users"));
+  const snap = await getDocs(query(collection(db, "users"), limit(CAP.users)));
   return snap.docs.map(toRow);
 }
 
@@ -369,7 +435,11 @@ export async function updateUserRole(uid, role) {
 /** All reports (admin). */
 export async function getReports() {
   const snap = await getDocs(
-    query(collection(db, "reports"), orderBy("createdAt", "desc"))
+    query(
+      collection(db, "reports"),
+      orderBy("createdAt", "desc"),
+      limit(CAP.reports)
+    )
   );
   return snap.docs.map(toRow);
 }
@@ -391,29 +461,63 @@ export async function submitReport({ paperId, reportedBy, reason, details }) {
 /* Aggregates                                                          */
 /* ------------------------------------------------------------------ */
 
-/** Home-page stat strip — real counts from Firestore. */
+/** Count a query server-side; fall back to a capped read if aggregation
+ *  is unavailable (older rules / offline) so counts never just vanish. */
+async function countQuery(q, fallbackCap) {
+  try {
+    const snap = await getCountFromServer(q);
+    return snap.data().count;
+  } catch {
+    const snap = await getDocs(query(q, limit(fallbackCap)));
+    return snap.size;
+  }
+}
+
+/** Home-page stat strip — real counts from Firestore (aggregation, not
+ *  whole-collection downloads). */
 export async function getStats() {
-  const [papersSnap, subjectsSnap, notesSnap] = await Promise.all([
-    getDocs(query(collection(db, "papers"), where("status", "==", "approved"))),
-    getDocs(query(collection(db, "subjects"), where("active", "==", true))),
-    getDocs(collection(db, "notes")),
+  const [papers, subjects, notes] = await Promise.all([
+    countQuery(
+      query(collection(db, "papers"), where("status", "==", "approved")),
+      CAP.papersAll
+    ),
+    countQuery(
+      query(collection(db, "subjects"), where("active", "==", true)),
+      CAP.subjects
+    ),
+    countQuery(collection(db, "notes"), CAP.notesAll),
   ]);
-  return {
-    papers: papersSnap.size,
-    subjects: subjectsSnap.size,
-    notes: notesSnap.size,
-  };
+  return { papers, subjects, notes };
 }
 
 /** Most-downloaded approved papers (home "trending"). */
 export async function getTrendingPapers(limitN = 6) {
+  const n = Math.max(1, Math.floor(limitN) || 6);
+  // Single-field orderBy (automatic index — no composite needed). Fetch a
+  // window well above n, then keep approved: if the window holds >= n
+  // approved papers they are provably the top-n approved by downloads.
   const snap = await getDocs(
-    query(collection(db, "papers"), where("status", "==", "approved"))
+    query(
+      collection(db, "papers"),
+      orderBy("downloads", "desc"),
+      limit(Math.max(n * 20, 100))
+    )
   );
-  return snap.docs
+  const approved = snap.docs.map(toRow).filter((p) => p.status === "approved");
+  if (approved.length >= n) return approved.slice(0, n);
+  // Rare fallback (tiny archive / legacy docs missing `downloads`, which
+  // orderBy excludes): scan approved papers directly, still capped.
+  const all = await getDocs(
+    query(
+      collection(db, "papers"),
+      where("status", "==", "approved"),
+      limit(CAP.papersAll)
+    )
+  );
+  return all.docs
     .map(toRow)
     .sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0))
-    .slice(0, limitN);
+    .slice(0, n);
 }
 
 /** Course-code / name search over active subjects (client-side). */
@@ -423,9 +527,11 @@ export async function searchSubjects(q) {
   const subjects = await getSubjects();
   return subjects.filter(
     (s) =>
-      s.name?.toLowerCase().includes(queryText) ||
-      s.code?.toLowerCase().includes(queryText) ||
-      (s.codes ?? []).some((c) => c.toLowerCase().includes(queryText))
+      String(s.name ?? "").toLowerCase().includes(queryText) ||
+      String(s.code ?? "").toLowerCase().includes(queryText) ||
+      (s.codes ?? []).some((c) =>
+        String(c ?? "").toLowerCase().includes(queryText)
+      )
   );
 }
 
@@ -444,8 +550,10 @@ export async function getSubjectDetail(subjectId) {
 
   // Aggregate topic percentages across papers' aiAnalysis (subject trend).
   const topicTotals = {};
+  let analysedPapers = 0;
   for (const p of papers) {
     if (!p.aiAnalysis?.topics?.length) continue;
+    analysedPapers += 1;
     for (const t of p.aiAnalysis.topics) {
       const key = t.module;
       if (!topicTotals[key]) {
@@ -456,7 +564,7 @@ export async function getSubjectDetail(subjectId) {
           n: 0,
         };
       }
-      topicTotals[key].total += t.percentage ?? 0;
+      topicTotals[key].total += Number(t.percentage) || 0;
       topicTotals[key].n += 1;
     }
   }
@@ -464,12 +572,14 @@ export async function getSubjectDetail(subjectId) {
     .map((t) => ({
       module: t.module,
       moduleTitle: t.moduleTitle,
-      avgPercentage: Math.round(t.total / Math.max(1, t.n)),
+      avgPercentage: Math.min(100, Math.round(t.total / Math.max(1, analysedPapers))),
       papersAnalyzed: t.n,
     }))
     .sort((a, b) => b.avgPercentage - a.avgPercentage);
 
-  const years = [...new Set(papers.map((p) => p.year))].sort((a, b) => b - a);
+  const years = [...new Set(papers.map((p) => p.year).filter((y) => y != null))].sort(
+    (a, b) => b - a
+  );
   const papersByYear = years.map((year) => ({
     year,
     papers: papers
@@ -496,12 +606,15 @@ export async function getChatRooms() {
   ];
 }
 
-/** Real-time subscribe to a room's messages. Returns unsubscribe. */
+/** Real-time subscribe to a room's messages. Returns unsubscribe.
+ *  limitToLast(200) = the LATEST 200 messages (plain limit(200) with
+ *  ascending order froze the room on its first 200 messages forever),
+ *  still delivered oldest→newest. */
 export function subscribeChatMessages(roomId, cb) {
   const q = query(
     collection(db, "chatRooms", roomId, "messages"),
     orderBy("createdAt", "asc"),
-    limit(200)
+    limitToLast(200)
   );
   return onSnapshot(
     q,
@@ -534,21 +647,47 @@ export async function deleteChatMessage(roomId, messageId) {
 /*     label?, updatedAt }                                          */
 /* ---------------------------------------------------------------- */
 
-/** Default shown when the settings doc doesn't exist yet. */
+/**
+ * Default when the settings doc doesn't exist yet: EMPTY, not a stale
+ * hardcoded exam. Presenting invented Oct–Nov 2026 dates as a real
+ * countdown is worse than showing no banner — callers must guard on
+ * empty startDate/endDate (Home hides the banner, admin form starts
+ * blank with Save disabled). Shape stays {examType,startDate,endDate,
+ * label} strings so existing inputs keep working.
+ */
 export const DEFAULT_EXAM_COUNTDOWN = {
-  examType: "Lab FAT",
-  startDate: "2026-10-31",
-  endDate: "2026-11-06",
+  // First admin dropdown option, so the form never saves a blank exam
+  // type; the empty dates are what keep the banner hidden until an
+  // admin actually schedules an exam.
+  examType: "CAT-1",
+  startDate: "",
+  endDate: "",
   label: "",
 };
 
-/** Read the exam countdown settings (one-shot). Falls back to defaults. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Merge stored settings over defaults, dropping malformed dates. */
+function sanitizeExamCountdown(data) {
+  const merged = { ...DEFAULT_EXAM_COUNTDOWN, ...(data ?? {}) };
+  return {
+    examType:
+      typeof merged.examType === "string" && merged.examType
+        ? merged.examType
+        : DEFAULT_EXAM_COUNTDOWN.examType,
+    startDate: ISO_DATE.test(merged.startDate ?? "") ? merged.startDate : "",
+    endDate: ISO_DATE.test(merged.endDate ?? "") ? merged.endDate : "",
+    label: typeof merged.label === "string" ? merged.label : "",
+  };
+}
+
+/** Read the exam countdown settings (one-shot). Empty defaults if unset. */
 export async function getExamCountdown() {
   try {
     const snap = await getDoc(doc(db, "settings", "examCountdown"));
-    if (snap.exists()) return { ...DEFAULT_EXAM_COUNTDOWN, ...snap.data() };
+    if (snap.exists()) return sanitizeExamCountdown(snap.data());
   } catch {
-    /* fall through to defaults */
+    /* fall through to empty defaults */
   }
   return { ...DEFAULT_EXAM_COUNTDOWN };
 }
@@ -558,7 +697,7 @@ export function subscribeExamCountdown(cb) {
   return onSnapshot(
     doc(db, "settings", "examCountdown"),
     (snap) => {
-      cb(snap.exists() ? { ...DEFAULT_EXAM_COUNTDOWN, ...snap.data() } : { ...DEFAULT_EXAM_COUNTDOWN }, null);
+      cb(snap.exists() ? sanitizeExamCountdown(snap.data()) : { ...DEFAULT_EXAM_COUNTDOWN }, null);
     },
     (err) => cb({ ...DEFAULT_EXAM_COUNTDOWN }, err)
   );
@@ -590,11 +729,16 @@ export const DEFAULT_MODERATION = {
   mode: "ai",
 };
 
+/** Only "ai" | "manual" are valid; anything else in the doc → "ai". */
+function sanitizeModeration(data) {
+  return { mode: data?.mode === "manual" ? "manual" : "ai" };
+}
+
 /** Read the moderation mode (one-shot). Falls back to defaults. */
 export async function getModerationMode() {
   try {
     const snap = await getDoc(doc(db, "settings", "moderation"));
-    if (snap.exists()) return { ...DEFAULT_MODERATION, ...snap.data() };
+    if (snap.exists()) return sanitizeModeration(snap.data());
   } catch {
     /* fall through to defaults */
   }
@@ -606,7 +750,7 @@ export function subscribeModerationMode(cb) {
   return onSnapshot(
     doc(db, "settings", "moderation"),
     (snap) => {
-      cb(snap.exists() ? { ...DEFAULT_MODERATION, ...snap.data() } : { ...DEFAULT_MODERATION }, null);
+      cb(snap.exists() ? sanitizeModeration(snap.data()) : { ...DEFAULT_MODERATION }, null);
     },
     (err) => cb({ ...DEFAULT_MODERATION }, err)
   );

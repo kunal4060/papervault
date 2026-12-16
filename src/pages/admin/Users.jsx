@@ -9,7 +9,7 @@
  * collection("users"): updateDoc role on change.
  * Role select user/moderator only; admin change is disabled.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell, EmptyState, IcoAlert } from "./adminUi.jsx";
 import {
   Card,
@@ -27,24 +27,36 @@ export default function Users() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [busyUid, setBusyUid] = useState(null);
+  const busyRef = useRef(new Set());
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
-        setRows(await getUsers());
+        const users = await getUsers();
+        if (!cancelled) setRows(users);
       } catch (e) {
-        setError(
-          e?.message ? `Failed to load users: ${e.message}` : "Failed to load users."
-        );
+        if (!cancelled) {
+          setError(
+            e?.message ? `Failed to load users: ${e.message}` : "Failed to load users."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const docId = (u) => u.uid ?? u.id;
 
   const changeRole = async (uid, role) => {
+    if (busyRef.current.has(uid)) return;
+    busyRef.current.add(uid);
+    setBusyUid(uid);
     setError("");
     try {
       await updateUserRole(uid, role);
@@ -52,10 +64,24 @@ export default function Users() {
         rs.map((r) => (docId(r) === uid ? { ...r, role } : r))
       );
     } catch (e) {
+      // Select is controlled by row state, so it already shows the
+      // unchanged role again; just surface why.
+      console.error("[Users] role update failed:", e);
       setError(
         e?.message ? `Failed to update role: ${e.message}` : "Failed to update role."
       );
+    } finally {
+      busyRef.current.delete(uid);
+      setBusyUid(null);
     }
+  };
+
+  // users docs store `name` (auth.js ensureUserDoc); accept displayName
+  // too so docs written by other paths still render.
+  const displayNameOf = (u) => u.name ?? u.displayName ?? "—";
+  const uploadCountOf = (u) => {
+    const n = Number(u.uploadCount ?? u.uploads ?? 0);
+    return Number.isFinite(n) ? n : 0;
   };
 
   return (
@@ -103,11 +129,11 @@ export default function Users() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-plus font-display text-sm font-bold text-accent">
-                        {(u.name ?? "?").charAt(0).toUpperCase()}
+                        {displayNameOf(u).charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
                         <div className="truncate font-semibold text-text">
-                          {u.name ?? "—"}
+                          {displayNameOf(u)}
                         </div>
                         <div className="truncate font-mono text-xs text-text-dim">
                           {u.email ?? ""}
@@ -123,11 +149,12 @@ export default function Users() {
                     ) : (
                       <div className="w-36">
                         <FieldLabel className="sr-only" htmlFor={`role-${docId(u)}`}>
-                          Role for {u.name}
+                          Role for {displayNameOf(u)}
                         </FieldLabel>
                         <Select
                           id={`role-${docId(u)}`}
                           value={u.role ?? "user"}
+                          disabled={busyUid === docId(u)}
                           onChange={(e) => changeRole(docId(u), e.target.value)}
                         >
                           <option value="user">user</option>
@@ -137,7 +164,7 @@ export default function Users() {
                     )}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-text tabular-nums">
-                    {u.uploadCount ?? 0}
+                    {uploadCountOf(u).toLocaleString("en-IN")}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-text-dim">
                     {formatDate(u.createdAt)}

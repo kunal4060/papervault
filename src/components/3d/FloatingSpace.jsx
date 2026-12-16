@@ -23,64 +23,115 @@ export function DepthLayer({
   const targetX = useRef(0);
   const currentX = useRef(0);
   const rafId = useRef(null);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mq.matches);
     const handler = (e) => setReducedMotion(e.matches);
     mq.addEventListener("change", handler);
     return () => mq.removeEventListener("change", handler);
   }, []);
 
   useEffect(() => {
-    if (reducedMotion) return;
-    const isMobile = window.innerWidth < 768;
-    if (disableOnMobile && isMobile) return;
+    const el = ref.current;
+    // No parallax at all for reduced motion, or on touch devices when
+    // disableOnMobile is set — and clear any transform left behind.
+    const coarse = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    if (reducedMotion || (disableOnMobile && (window.innerWidth < 768 || coarse))) {
+      if (el) el.style.transform = "";
+      currentX.current = 0;
+      currentY.current = 0;
+      targetX.current = 0;
+      targetY.current = 0;
+      return;
+    }
+    if (!el) return;
 
-    const handleScroll = () => {
-      if (!ref.current) return;
-      const rect = ref.current.getBoundingClientRect();
-      const viewportMiddle = window.innerHeight / 2;
-      const elementMiddle = rect.top + rect.height / 2;
-      const distanceFromCenter = elementMiddle - viewportMiddle;
-      // Normalized offset
-      targetY.current = -(distanceFromCenter * (depth / 600) * speed);
-    };
-
-    const handlePointer = (e) => {
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      targetX.current = nx * (depth / 15) * speed;
-    };
-
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("pointermove", handlePointer, { passive: true });
-    handleScroll();
-
+    let visible = true;
     let lastTime = performance.now();
+
     const animate = (now) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      rafId.current = null;
+      if (!visible || document.hidden) return;
+      const dt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
       lastTime = now;
 
       const factor = 1 - Math.exp(-6 * dt);
       currentY.current += (targetY.current - currentY.current) * factor;
       currentX.current += (targetX.current - currentX.current) * factor;
 
-      if (ref.current) {
-        ref.current.style.transform = `translate3d(${currentX.current.toFixed(
-          2
-        )}px, ${currentY.current.toFixed(2)}px, ${depth}px)`;
+      const settled =
+        Math.abs(targetY.current - currentY.current) < 0.05 &&
+        Math.abs(targetX.current - currentX.current) < 0.05;
+      if (settled) {
+        currentY.current = targetY.current;
+        currentX.current = targetX.current;
       }
+      el.style.transform = `translate3d(${currentX.current.toFixed(
+        2
+      )}px, ${currentY.current.toFixed(2)}px, ${depth}px)`;
 
+      // Stop once settled — scroll/pointer/resize restart the loop.
+      // (Previously this ran a perpetual rAF per DepthLayer, even
+      // off-screen and on mobile.)
+      if (!settled) rafId.current = requestAnimationFrame(animate);
+    };
+
+    const kick = () => {
+      if (!visible || document.hidden || rafId.current) return;
+      lastTime = performance.now();
       rafId.current = requestAnimationFrame(animate);
     };
 
-    rafId.current = requestAnimationFrame(animate);
+    const handleScroll = () => {
+      const rect = el.getBoundingClientRect();
+      const viewportMiddle = window.innerHeight / 2;
+      const elementMiddle = rect.top + rect.height / 2;
+      const distanceFromCenter = elementMiddle - viewportMiddle;
+      // Normalized offset
+      targetY.current = -(distanceFromCenter * (depth / 600) * speed);
+      kick();
+    };
+
+    const handlePointer = (e) => {
+      if (coarse || !window.innerWidth) return;
+      const nx = (e.clientX / window.innerWidth) * 2 - 1;
+      targetX.current = nx * (depth / 15) * speed;
+      kick();
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          visible = entry.isIntersecting;
+          if (visible) {
+            handleScroll();
+          } else if (rafId.current) {
+            cancelAnimationFrame(rafId.current);
+            rafId.current = null;
+          }
+        });
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("pointermove", handlePointer, { passive: true });
+    window.addEventListener("resize", handleScroll, { passive: true });
+    handleScroll();
 
     return () => {
       if (rafId.current) cancelAnimationFrame(rafId.current);
+      rafId.current = null;
+      observer.disconnect();
       window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("pointermove", handlePointer);
+      window.removeEventListener("resize", handleScroll);
     };
   }, [depth, speed, reducedMotion, disableOnMobile]);
 
@@ -124,18 +175,18 @@ export function FloatingDocument({
     >
       {/* Top Header */}
       <div className="flex items-center justify-between border-b border-[#222222] pb-2">
-        <span className="text-[9px] uppercase tracking-wider text-[#888888]">
+        <span className="text-[9px] uppercase tracking-wider text-[#A3A3A3]">
           PV // {code}
         </span>
         <span className="h-1.5 w-1.5 rounded-full bg-white/70" />
       </div>
 
       <div className="mt-2.5">
-        <p className="text-[8px] tracking-widest text-[#555555]">SUBJECT ARCHIVE</p>
+        <p className="text-[8px] tracking-widest text-[#9A9A9A]">SUBJECT ARCHIVE</p>
         <p className="mt-0.5 font-display text-[13px] font-bold leading-tight text-[#E8E8E8]">
           {title}
         </p>
-        <p className="mt-0.5 text-[9px] text-[#888888]">{exam}</p>
+        <p className="mt-0.5 text-[9px] text-[#A3A3A3]">{exam}</p>
       </div>
 
       {/* Simulated Exam Blueprint Lines */}
@@ -152,7 +203,7 @@ export function FloatingDocument({
       </div>
 
       {/* Bottom Archive Stamp */}
-      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between border-t border-[#1C1C1C] pt-2 text-[8px] text-[#666666]">
+      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between border-t border-[#1C1C1C] pt-2 text-[8px] text-[#9A9A9A]">
         <span>ORIGINAL PAPER</span>
         <span className="rounded border border-[#333333] px-1 py-0.5 text-[#999999]">
           SEALED
@@ -272,7 +323,7 @@ export function FloatingFrame({
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute select-none border border-white/10 p-2 font-mono text-[9px] text-[#666666] ${className}`}
+      className={`pointer-events-none absolute select-none border border-white/10 p-2 font-mono text-[9px] text-[#9A9A9A] ${className}`}
       style={{
         width: `${width}px`,
         height: `${height}px`,

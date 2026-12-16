@@ -11,8 +11,12 @@
  * useless outside the site — this is Google's documented pattern for
  * browser-side API keys.
  * NEVER put an unrestricted key in VITE_GEMINI_API_KEY. See AI_KEY_SETUP.md.
- * For production, move these calls to Cloud Functions (§6: same
- * request/response contract, frontend unchanged).
+ * TODO(security): the key MUST move behind a backend proxy / Cloud
+ * Function (§6: same request/response contract, frontend unchanged) so it
+ * never ships to browsers at all. Until then: referrer-restricted key only,
+ * sent in the x-goog-api-key HEADER (never the ?key= query string, which
+ * leaks into logs/history/proxies), plus the timeout/retry/rate-limit
+ * guards below.
  *
  * Behavior:
  *  - VITE_GEMINI_API_KEY present → real call to the Generative Language API.
@@ -36,6 +40,88 @@ function requireKey() {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 30_000;
+// Simple client-side rate-limit guard (per tab): at most 20 Gemini calls
+// per rolling minute and >=500ms between calls. This only blunts accidental
+// loops / casual abuse from this client — real quota protection needs the
+// backend proxy above.
+const RATE_LIMIT_MAX_CALLS = 20;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MIN_GAP_MS = 500;
+const callTimestamps = [];
+
+async function rateLimitGuard() {
+  const now = Date.now();
+  while (
+    callTimestamps.length &&
+    now - callTimestamps[0] >= RATE_LIMIT_WINDOW_MS
+  ) {
+    callTimestamps.shift();
+  }
+  if (callTimestamps.length >= RATE_LIMIT_MAX_CALLS) {
+    throw new Error(
+      "Gemini rate limit: too many requests — try again in a minute."
+    );
+  }
+  const last = callTimestamps[callTimestamps.length - 1];
+  if (last && now - last < RATE_LIMIT_MIN_GAP_MS) {
+    await new Promise((r) =>
+      setTimeout(r, RATE_LIMIT_MIN_GAP_MS - (now - last))
+    );
+  }
+  callTimestamps.push(Date.now());
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * POST to the Generative Language API with the key in the x-goog-api-key
+ * header, a 30s AbortController timeout per attempt, and ONE retry with
+ * backoff on 429/5xx (honouring Retry-After, capped at 5s). Network and
+ * timeout errors are not retried, so worst case stays bounded (~65s).
+ * @returns {Promise<Response>} an ok response
+ */
+async function geminiFetch(endpoint, payload) {
+  await rateLimitGuard();
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": API_KEY,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (res.ok) return res;
+      lastError = new Error(`Gemini API error: ${res.status}`);
+      lastError.status = res.status;
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt === 1) throw lastError;
+      const retryAfter = Number(res.headers?.get?.("Retry-After"));
+      const backoff =
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 5000)
+          : 800 + Math.random() * 400;
+      await sleep(backoff);
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        throw new Error(
+          `Gemini API error: timeout after ${REQUEST_TIMEOUT_MS / 1000}s`
+        );
+      }
+      throw err; // HTTP error above, or network failure (not retried)
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError ?? new Error("Gemini API error: unknown");
+}
+
 /**
  * Send a prompt to Gemini.
  * @param {string} prompt
@@ -46,23 +132,12 @@ function requireKey() {
  */
 export async function callGemini(prompt, { jsonMode = true } = {}) {
   requireKey();
-
-  // TODO: wire real API — this path is untested against live quotas; add
-  // retries/backoff and server-side rate limiting before production.
-  const res = await fetch(`${ENDPOINT}?key=${API_KEY}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: jsonMode
-        ? { responseMimeType: "application/json" }
-        : undefined,
-    }),
+  const res = await geminiFetch(ENDPOINT, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: jsonMode
+      ? { responseMimeType: "application/json" }
+      : undefined,
   });
-
-  if (!res.ok) {
-    throw new Error(`Gemini API error: ${res.status}`);
-  }
   const json = await res.json();
   const text = json?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   return { text, data: jsonMode ? safeParse(text) : null };
@@ -96,18 +171,15 @@ const EMBED_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/
  */
 export async function getEmbedding(text) {
   requireKey();
-  const res = await fetch(`${EMBED_ENDPOINT}?key=${API_KEY}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      content: { parts: [{ text: text.slice(0, 8000) }] },
-    }),
+  const res = await geminiFetch(EMBED_ENDPOINT, {
+    content: { parts: [{ text: String(text ?? "").slice(0, 8000) }] },
   });
-  if (!res.ok) {
-    throw new Error(`Gemini embed error: ${res.status}`);
-  }
   const json = await res.json();
-  return json.embedding.values;
+  const values = json?.embedding?.values;
+  if (!Array.isArray(values)) {
+    throw new Error("Gemini embed error: malformed response");
+  }
+  return values;
 }
 
 /**

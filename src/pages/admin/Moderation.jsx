@@ -10,7 +10,7 @@
  * Approve → createPaper() + updateUpload(status "approved", paperId).
  * Reject → updateUpload(status "rejected", rejectionReason).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell, CodeChip, EmptyState, IcoDoc, IcoCheck, IcoX } from "./adminUi.jsx";
 import {
   Button,
@@ -21,12 +21,16 @@ import {
   TextArea,
   FieldLabel,
 } from "../../components/atoms.jsx";
-import { getPendingUploads, getRejectedUploads, getAllSubjects, getSyllabus, createPaper, updatePaper, updateUpload } from "../../firebase/db.js";
+import { getPendingUploads, getRejectedUploads, getAllSubjects, getAllPapers, getSyllabus, createPaper, updatePaper, updateUpload } from "../../firebase/db.js";
 import { analyzePaper } from "../../ai/paperAnalysis.js";
 import { GEMINI_CONNECTED } from "../../ai/gemini.js";
 import { formatDate } from "../../utils/format.js";
 
 const REJECT_REASONS = ["Duplicate", "Unreadable", "Wrong subject", "Other"];
+
+// Uploads carry status "ai_approved" (see db.js getPendingUploads); older
+// docs may carry an aiApproved boolean instead. Accept either.
+const isAiApproved = (item) => Boolean(item?.aiApproved) || item?.status === "ai_approved";
 
 function VerdictBox({ verdict }) {
   if (!verdict) {
@@ -76,20 +80,27 @@ function QueueRow({ item, subjectName, onApprove, onReject, readOnly }) {
 
   const submitted = formatDate(item.createdAt);
 
+  const busyRef = useRef(false);
   const doApprove = async () => {
+    if (busyRef.current) return; // state-based disabled lags a double-click
+    busyRef.current = true;
     setBusy(true);
     try {
       await onApprove(item.id);
     } finally {
       // item queue se hata to ye row unmount hoga; error pe busy reset
+      busyRef.current = false;
       setBusy(false);
     }
   };
   const doReject = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       await onReject(item.id, reason, custom);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -114,7 +125,7 @@ function QueueRow({ item, subjectName, onApprove, onReject, readOnly }) {
             </Badge>
             <span className="font-mono tabular-nums">{item.year ?? "—"}</span>
             {item.slot && <span className="font-mono">Slot {item.slot}</span>}
-            {item.aiApproved && (
+            {isAiApproved(item) && (
               <Badge tone="moss" title="Verified unique by AI — awaiting admin confirmation">
                 AI Approved
               </Badge>
@@ -168,7 +179,7 @@ function QueueRow({ item, subjectName, onApprove, onReject, readOnly }) {
             disabled={busy}
           >
             <IcoCheck className="h-4 w-4" />
-            {busy ? "Saving…" : item.aiApproved ? "Confirm approve" : "Approve"}
+            {busy ? "Saving…" : isAiApproved(item) ? "Confirm approve" : "Approve"}
           </Button>
           <Button
             variant="danger"
@@ -233,7 +244,13 @@ export default function Moderation() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = async () => {
+  // Upload ids with an approve/reject already in flight, and paper ids
+  // already created for an upload (retry after a partial failure must
+  // reuse the paper instead of publishing a duplicate).
+  const inFlightRef = useRef(new Set());
+  const createdPaperRef = useRef(new Map());
+
+  const load = async (isCancelled = () => false) => {
     setLoading(true);
     setError("");
     try {
@@ -242,6 +259,7 @@ export default function Moderation() {
         getRejectedUploads(),
         getAllSubjects(),
       ]);
+      if (isCancelled()) return;
       setQueue(pending);
       setRejected(rej);
       const map = {};
@@ -250,43 +268,73 @@ export default function Moderation() {
       });
       setSubjectMap(map);
     } catch (e) {
-      setError(
-        e?.message
-          ? `Failed to load moderation queue: ${e.message}`
-          : "Failed to load moderation queue."
-      );
+      if (!isCancelled()) {
+        setError(
+          e?.message
+            ? `Failed to load moderation queue: ${e.message}`
+            : "Failed to load moderation queue."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!isCancelled()) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    let cancelled = false;
+    load(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleApprove = async (id) => {
     const item = queue.find((q) => q.id === id);
-    if (!item) return;
+    if (!item || inFlightRef.current.has(id)) return;
+    inFlightRef.current.add(id);
+    setError("");
     try {
-      const paperId = await createPaper({
-        fileName: item.fileName,
-        subjectId: item.subjectId,
-        subjectCode: item.subjectCode,
-        examType: item.examType,
-        year: item.year,
-        slot: item.slot,
-        faculty: item.faculty ?? "",
-        fileUrl: item.fileUrl,
-        fileSize: item.fileSize ?? 0,
-        fileHash: item.fileHash,
-        textSample: item.textSample ?? "",
-        uploaderId: item.userId,
-        uploaderName: item.uploaderName ?? "Student",
-        status: "approved",
-        downloads: 0,
-        views: 0,
-      });
+      // Idempotency: reuse a paper already created for this upload —
+      // from a previous partial attempt in this session, a paperId
+      // already stored on the upload, or an existing paper with the
+      // same fileUrl (retry after reload). createPaper() returns
+      // { id }, so destructure it: paperId must be the string id.
+      let paperId =
+        createdPaperRef.current.get(id) ??
+        (typeof item.paperId === "string" && item.paperId ? item.paperId : null);
+      if (!paperId && item.fileUrl) {
+        try {
+          const existing = (await getAllPapers()).find(
+            (paper) => paper.fileUrl && paper.fileUrl === item.fileUrl
+          );
+          if (existing) paperId = existing.id;
+        } catch (e) {
+          console.error("[Moderation] duplicate-paper check failed:", e);
+        }
+      }
+      if (!paperId) {
+        ({ id: paperId } = await createPaper({
+          fileName: item.fileName,
+          subjectId: item.subjectId,
+          subjectCode: item.subjectCode,
+          examType: item.examType,
+          year: item.year,
+          slot: item.slot,
+          faculty: item.faculty ?? "",
+          fileUrl: item.fileUrl,
+          fileSize: item.fileSize ?? 0,
+          fileHash: item.fileHash,
+          textSample: item.textSample ?? "",
+          uploaderId: item.userId,
+          uploaderName: item.uploaderName ?? "Student",
+          status: "approved",
+          downloads: 0,
+          views: 0,
+        }));
+        createdPaperRef.current.set(id, paperId);
+      }
       await updateUpload(id, { status: "approved", paperId });
+      let analysisWarning = "";
       try {
         if (GEMINI_CONNECTED && item.textSample && item.subjectId) {
           const syllabus = await getSyllabus(item.subjectId);
@@ -298,24 +346,37 @@ export default function Moderation() {
             await updatePaper(paperId, { aiAnalysis: analysis });
           }
         }
-      } catch {
-        /* analysis is optional — approval already succeeded */
+      } catch (e) {
+        // Approval already succeeded and the paper is live — surface the
+        // analysis failure instead of swallowing it, but don't fail the
+        // approval or invite a retry that would re-approve.
+        console.error("[Moderation] AI analysis failed for paper", paperId, e);
+        analysisWarning = ` AI analysis could not be saved (${e?.message ?? "unknown error"}); the paper is live without it.`;
       }
       setQueue((q) => q.filter((x) => x.id !== id));
       setDone((d) => [
-        { id, label: `${item.fileName ?? id} — approved and published live.`, ok: true },
+        {
+          id,
+          label: `${item.fileName ?? id} — approved and published live.${analysisWarning}`,
+          ok: true,
+        },
         ...d,
       ]);
     } catch (e) {
+      console.error("[Moderation] approval failed:", e);
       setError(
         e?.message ? `Approval failed: ${e.message}` : "Approval failed."
       );
+    } finally {
+      inFlightRef.current.delete(id);
     }
   };
 
   const handleReject = async (id, reason, custom) => {
     const item = queue.find((q) => q.id === id);
-    if (!item) return;
+    if (!item || inFlightRef.current.has(id)) return;
+    inFlightRef.current.add(id);
+    setError("");
     try {
       const fullReason = custom.trim() ? `${reason} — ${custom.trim()}` : reason;
       await updateUpload(id, { status: "rejected", rejectionReason: fullReason });
@@ -329,9 +390,12 @@ export default function Moderation() {
         ...d,
       ]);
     } catch (e) {
+      console.error("[Moderation] rejection failed:", e);
       setError(
         e?.message ? `Rejection failed: ${e.message}` : "Rejection failed."
       );
+    } finally {
+      inFlightRef.current.delete(id);
     }
   };
 
@@ -369,8 +433,8 @@ export default function Moderation() {
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Moderation queue tabs">
         {[
           { id: "all", label: "All", count: queue.length + rejected.length },
-          { id: "pending", label: "Pending", count: queue.filter((q) => !q.aiApproved).length },
-          { id: "ai", label: "AI Approved", count: queue.filter((q) => q.aiApproved).length },
+          { id: "pending", label: "Pending", count: queue.filter((q) => !isAiApproved(q)).length },
+          { id: "ai", label: "AI Approved", count: queue.filter((q) => isAiApproved(q)).length },
           { id: "rejected", label: "Rejected", count: rejected.length },
         ].map((t) => {
           const isActive = tab === t.id;
@@ -420,9 +484,9 @@ export default function Moderation() {
       ) : (() => {
         const items =
           tab === "ai"
-            ? queue.filter((q) => q.aiApproved)
+            ? queue.filter((q) => isAiApproved(q))
             : tab === "pending"
-              ? queue.filter((q) => !q.aiApproved)
+              ? queue.filter((q) => !isAiApproved(q))
               : queue;
         if (items.length === 0) {
           return (

@@ -1,25 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { probeWebGL, releaseRenderer } from "./webgl.js";
 
 /**
  * Interactive 3D Vault Scene for the Upload & Community Contribution section.
  * Renders an architectural metallic portal with floating dimensional elements.
  */
-function checkWebGL() {
-  if (typeof window === "undefined") return false;
-  try {
-    const canvas = document.createElement("canvas");
-    return Boolean(
-      canvas.getContext("webgl") || canvas.getContext("experimental-webgl")
-    );
-  } catch {
-    return false;
-  }
-}
+
 
 export default function InteractiveVaultScene() {
   const mountRef = useRef(null);
-  const [webglSupported] = useState(checkWebGL);
+  const [webglSupported] = useState(probeWebGL);
 
   useEffect(() => {
     if (!webglSupported) return;
@@ -30,8 +21,9 @@ export default function InteractiveVaultScene() {
       "(prefers-reduced-motion: reduce)"
     ).matches;
 
-    const width = container.clientWidth;
-    const height = container.clientHeight;
+    // Guard zero-size mounts: aspect would be NaN, canvas 0x0.
+    const width = Math.max(container.clientWidth, 1);
+    const height = Math.max(container.clientHeight, 1);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
@@ -122,11 +114,13 @@ export default function InteractiveVaultScene() {
     let animId = null;
     let startTime = performance.now();
     let lastTime = startTime;
+    let pausedAt = null;
     const pointer = { curX: 0, curY: 0, targetX: 0, targetY: 0 };
 
     const handlePointerMove = (e) => {
       if (prefersReducedMotion) return;
       const rect = container.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       pointer.targetX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.targetY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     };
@@ -137,8 +131,22 @@ export default function InteractiveVaultScene() {
       (entries) => {
         entries.forEach((entry) => {
           isVisible = entry.isIntersecting;
-          if (isVisible && !animId) {
-            lastTime = performance.now();
+          if (!isVisible) {
+            if (pausedAt === null) pausedAt = performance.now();
+            return;
+          }
+          // Reduced motion: one static frame, never a render loop.
+          if (prefersReducedMotion) {
+            renderer.render(scene, camera);
+            return;
+          }
+          if (!animId) {
+            // Shift startTime by the paused span so elapsed-based
+            // rotation doesn't jump when the scene scrolls back in.
+            const now = performance.now();
+            if (pausedAt !== null) startTime += now - pausedAt;
+            pausedAt = null;
+            lastTime = now;
             animId = requestAnimationFrame(loop);
           }
         });
@@ -184,15 +192,21 @@ export default function InteractiveVaultScene() {
       animId = requestAnimationFrame(loop);
     };
 
-    animId = requestAnimationFrame(loop);
+    if (prefersReducedMotion) {
+      renderer.render(scene, camera);
+    } else {
+      animId = requestAnimationFrame(loop);
+    }
 
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
+      if (!w || !h) return; // zero-size: keep last good aspect/size
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (prefersReducedMotion) renderer.render(scene, camera);
     };
     window.addEventListener("resize", handleResize);
 
@@ -210,11 +224,8 @@ export default function InteractiveVaultScene() {
       nodeMat.dispose();
       prismGeom.dispose();
       prismMat.dispose();
-      renderer.dispose();
-
-      if (renderer.domElement && renderer.domElement.parentNode) {
-        renderer.domElement.parentNode.removeChild(renderer.domElement);
-      }
+      scene.clear();
+      releaseRenderer(renderer);
     };
   }, [webglSupported]);
 

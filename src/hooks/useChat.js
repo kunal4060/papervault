@@ -2,7 +2,8 @@
  * PaperVault useChat hook — messages for one chat room + send/delete.
  *
  * LIVE Firestore: subscribes real-time to
- *   chatRooms/{roomId}/messages (orderBy createdAt asc, limit 200).
+ *   chatRooms/{roomId}/messages (orderBy createdAt asc, limitToLast 200 —
+ *   the LATEST 200 messages, still in ascending order).
  * Sending requires a logged-in user (UI gates on useAuth). Deleting is
  * allowed for the message's own author (Firestore rules enforce it).
  */
@@ -32,7 +33,11 @@ export function useChat(roomId) {
     }
     setLoading(true);
     setError(null);
+    // Guard against a late callback from the previous room landing
+    // after the user has already switched rooms.
+    let active = true;
     const unsub = subscribeChatMessages(roomId, (msgs, err) => {
+      if (!active) return;
       if (err) {
         setError(err);
         setLoading(false);
@@ -42,6 +47,7 @@ export function useChat(roomId) {
       setLoading(false);
     });
     return () => {
+      active = false;
       try {
         unsub();
       } catch {
@@ -58,8 +64,8 @@ export function useChat(roomId) {
       if (!roomId) throw new Error("No room selected");
       await dbSend(roomId, {
         uid: user.uid,
-        name: user.name,
-        photo: user.photo ?? null,
+        name: user.name || user.displayName || "Student",
+        photo: user.photo ?? user.photoURL ?? null,
         text: trimmed,
       });
     },

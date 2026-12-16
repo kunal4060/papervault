@@ -53,8 +53,8 @@ function fmtDate(v) {
   }
 }
 
-function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin }) {
-  const count = (req.requestedBy ?? []).length;
+function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin, upvoting }) {
+  const count = (Array.isArray(req.requestedBy) ? req.requestedBy : []).length;
   const fulfilled = !!req.fulfilledBy;
 
   return (
@@ -108,15 +108,16 @@ function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin })
         ) : (
           <button
             onClick={() => (canUpvote ? onUpvote(req.id) : onLogin())}
-            disabled={hasUpvoted}
+            disabled={hasUpvoted || upvoting}
+            aria-pressed={hasUpvoted}
             className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-bold transition-all ${
               hasUpvoted
                 ? "border border-hairline-bright bg-surface-plus text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                 : "metallic-button text-canvas shadow-[0_2px_12px_rgba(255,255,255,0.2)]"
-            }`}
+            } ${upvoting ? "cursor-wait opacity-60" : ""}`}
           >
             <Icon name="thumbsup" size={15} />
-            {hasUpvoted ? "Upvoted" : "I want this too"}
+            {hasUpvoted ? "Upvoted" : upvoting ? "Upvoting…" : "I want this too"}
           </button>
         )}
       </div>
@@ -125,11 +126,16 @@ function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin })
 }
 
 export default function Requests() {
-  const { user, signIn } = useAuth();
+  const { user, signIn, authError } = useAuth();
   const [requests, setRequests] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [upvoted, setUpvoted] = useState(() => new Set());
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [boardError, setBoardError] = useState("");
+  const [upvotingIds, setUpvotingIds] = useState(() => new Set());
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState("");
 
@@ -143,29 +149,22 @@ export default function Requests() {
   // load requests + subjects
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadError(false);
     (async () => {
       try {
         const [rows, subs] = await Promise.all([getRequests(), getSubjects()]);
         if (cancelled) return;
-        setRequests(rows);
-        setSubjects(subs);
-        const first = subs.filter((s) => s.active)[0];
+        setRequests(Array.isArray(rows) ? rows : []);
+        setSubjects(Array.isArray(subs) ? subs : []);
+        const first = (Array.isArray(subs) ? subs : []).filter((s) => s.active)[0];
         if (first && !defaultSubjectSet.current) {
           defaultSubjectSet.current = true;
           setFormSubject(first.id);
         }
-        // already-upvoted: uid already present in requestedBy
-        if (user) {
-          setUpvoted(
-            new Set(
-              rows
-                .filter((r) => (r.requestedBy ?? []).includes(user.uid))
-                .map((r) => r.id)
-            )
-          );
-        }
       } catch (err) {
         console.error("[Requests] load failed:", err);
+        if (!cancelled) setLoadError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -173,8 +172,29 @@ export default function Requests() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reloadKey]);
+
+  // Already-upvoted state derives from the board + signed-in user, so it
+  // is correct even when auth resolves after the board has loaded.
+  const upvoted = useMemo(() => {
+    if (!user) return new Set();
+    return new Set(
+      requests
+        .filter((r) => (Array.isArray(r.requestedBy) ? r.requestedBy : []).includes(user.uid))
+        .map((r) => r.id)
+    );
+  }, [requests, user]);
+
+  const safeSignIn = () => {
+    setBoardError("");
+    try {
+      Promise.resolve(signIn()).catch(() =>
+        setBoardError("Sign-in failed. Please try again.")
+      );
+    } catch {
+      setBoardError("Sign-in failed. Please try again.");
+    }
+  };
 
   const subjectMap = useMemo(
     () => new Map(subjects.map((s) => [s.id, s])),
@@ -182,49 +202,91 @@ export default function Requests() {
   );
 
   async function handleUpvote(id) {
-    if (!user || upvoted.has(id)) return;
+    if (!user || upvoted.has(id) || upvotingIds.has(id)) return;
+    setBoardError("");
+    setUpvotingIds((prev) => new Set(prev).add(id));
     try {
       await upvoteRequest(id, user.uid);
+      setRequests((prev) =>
+        prev.map((r) =>
+          r.id === id
+            ? {
+                ...r,
+                requestedBy: [
+                  ...(Array.isArray(r.requestedBy) ? r.requestedBy : []),
+                  user.uid,
+                ],
+              }
+            : r
+        )
+      );
     } catch (err) {
       console.error("[Requests] upvote failed:", err);
-      return;
+      setBoardError("Couldn't record your upvote. Check your connection and try again.");
+    } finally {
+      setUpvotingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
-    setRequests((prev) =>
-      prev.map((r) =>
-        r.id === id
-          ? { ...r, requestedBy: [...(r.requestedBy ?? []), user.uid] }
-          : r
-      )
-    );
-    setUpvoted((prev) => new Set(prev).add(id));
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!user || !formSubject) return;
+    if (!user || submittingRef.current) return;
+    if (!formSubject) {
+      setFormError("Please select a subject.");
+      return;
+    }
+    if (!EXAMS.includes(formExam) || !YEARS.includes(Number(formYear))) {
+      setFormError("Please select a valid exam type and year.");
+      return;
+    }
+    // Duplicate-request check against the loaded board.
+    const existing = requests.find(
+      (r) =>
+        r.subjectId === formSubject &&
+        r.examType === formExam &&
+        Number(r.year) === Number(formYear)
+    );
+    if (existing) {
+      setFormError(
+        existing.fulfilledBy
+          ? "This paper is already available on the board below — no need to request it again."
+          : (Array.isArray(existing.requestedBy) ? existing.requestedBy : []).includes(user.uid)
+            ? "You've already requested this paper — it's on the board below."
+            : "This paper is already requested below — tap “I want this too” on it instead of creating a duplicate."
+      );
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
     setFormError("");
     try {
       const { id } = await createRequest({
         subjectId: formSubject,
         examType: formExam,
-        year: formYear,
+        year: Number(formYear),
         uid: user.uid,
       });
       const newReq = {
         id,
         subjectId: formSubject,
         examType: formExam,
-        year: formYear,
+        year: Number(formYear),
         requestedBy: [user.uid],
         fulfilledBy: null,
         createdAt: new Date().toISOString(),
       };
       setRequests((prev) => [newReq, ...prev]);
-      setUpvoted((prev) => new Set(prev).add(id));
       setShowForm(false);
     } catch (err) {
       console.error("[Requests] create failed:", err);
       setFormError("Failed to submit request. Please check your internet connection and try again.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -241,7 +303,7 @@ export default function Requests() {
           Can't Find a Paper? <span className="hl">Submit a Request</span>.
         </h1>
         <button
-          onClick={() => (user ? setShowForm((v) => !v) : signIn())}
+          onClick={() => (user ? setShowForm((v) => !v) : safeSignIn())}
           className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-canvas shadow-[0_4px_20px_-4px_rgba(255,178,36,0.5)] transition-all duration-200 hover:-translate-y-px hover:bg-[#FFBE4D] lg:px-5"
         >
           <Icon name={showForm ? "close" : "upload"} size={15} />
@@ -305,6 +367,7 @@ export default function Requests() {
               <button
                 key={ex}
                 type="button"
+                aria-pressed={formExam === ex}
                 onClick={() => setFormExam(ex)}
                 className={`min-h-[44px] rounded-full border px-4 text-sm font-medium transition-colors ${
                   formExam === ex
@@ -323,13 +386,19 @@ export default function Requests() {
 
           <button
             type="submit"
-            disabled={!formSubject}
+            disabled={!formSubject || submitting}
             className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-canvas transition-all duration-200 hover:-translate-y-px hover:bg-[#FFBE4D] disabled:opacity-40 sm:w-auto sm:px-6 lg:mt-5"
           >
             <Icon name="send" size={15} />
-            Submit request
+            {submitting ? "Submitting…" : "Submit request"}
           </button>
         </form>
+      )}
+
+      {(boardError || authError) && (
+        <p className="mt-4 rounded-xl border border-brick/30 bg-brick/5 px-4 py-3 text-sm font-medium text-brick" role="alert">
+          {boardError || "Sign-in failed. Please try again."}
+        </p>
       )}
 
       {/* login nudge */}
@@ -339,7 +408,7 @@ export default function Requests() {
             Sign in to submit requests and upvote existing requests
           </p>
           <button
-            onClick={() => signIn()}
+            onClick={safeSignIn}
             className="mt-1 inline-flex min-h-[44px] items-center rounded-lg bg-accent px-5 text-sm font-semibold text-canvas"
           >
             Sign In to Request
@@ -351,7 +420,7 @@ export default function Requests() {
       <div className="mt-6">
         <div className="mb-3 flex items-center justify-between">
           <p className="micro">
-            {openCount} open request{openCount === 1 ? "" : "s"}
+            {loading || loadError ? "Open requests" : `${openCount} open request${openCount === 1 ? "" : "s"}`}
           </p>
           <p className="font-mono text-[11px] text-text-dim">
             newest first
@@ -360,6 +429,22 @@ export default function Requests() {
         {loading ? (
           <div className="py-16 text-center">
             <span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-hairline border-t-accent" />
+          </div>
+        ) : loadError ? (
+          <div className="mx-auto max-w-md rounded-xl border border-hairline bg-surface p-10 text-center lg:p-12">
+            <h2 className="font-display text-lg font-bold text-text">
+              Couldn't Load Requests
+            </h2>
+            <p className="mx-auto mt-2 max-w-xs text-sm text-text-dim">
+              Something went wrong while fetching the request board. Check your connection and try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mt-6 inline-flex min-h-[44px] items-center rounded-xl bg-accent px-6 text-sm font-semibold text-canvas"
+            >
+              Retry
+            </button>
           </div>
         ) : requests.length === 0 ? (
           <div className="mx-auto max-w-md rounded-xl border border-hairline bg-surface p-10 text-center lg:p-12">
@@ -383,7 +468,8 @@ export default function Requests() {
                 hasUpvoted={upvoted.has(r.id)}
                 canUpvote={!!user}
                 onUpvote={handleUpvote}
-                onLogin={signIn}
+                onLogin={safeSignIn}
+                upvoting={upvotingIds.has(r.id)}
               />
             ))}
           </div>

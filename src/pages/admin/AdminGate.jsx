@@ -3,6 +3,7 @@
  * Decides: loading → login → not-admin → admin pages.
  * 100% original, Direction A "Archive Noir".
  */
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Dashboard from "./Dashboard.jsx";
 import Moderation from "./Moderation.jsx";
@@ -27,9 +28,42 @@ function Center({ children }) {
   );
 }
 
-export default function AdminGate({ sub: subProp }) {
-  const { user, isAdmin, loading, error, signIn, signOut } = useAdminAuth();
+function AdminLogout({ signOut }) {
   const navigate = useNavigate();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const ok = await signOut();
+      if (cancelled) return;
+      if (ok) navigate("/", { replace: true });
+      else setFailed(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [signOut, navigate]);
+  return (
+    <Center>
+      <MicroLabel>PaperVault · Admin</MicroLabel>
+      {failed ? (
+        <>
+          <p className="mt-3 text-sm text-brick">
+            Sign-out failed — you are still signed in.
+          </p>
+          <Button onClick={() => navigate("/admin")} className="mt-6 w-full">
+            Back to admin
+          </Button>
+        </>
+      ) : (
+        <p className="mt-3 text-sm text-text-dim">Signing out…</p>
+      )}
+    </Center>
+  );
+}
+
+export default function AdminGate({ sub: subProp }) {
+  const { user, isAdmin, loading, signingIn, error, signIn, signOut } = useAdminAuth();
   // react-router: /admin/* ka splat param; purana prop bhi chalega.
   const splat = useParams()["*"];
   const sub = subProp ?? splat?.split("/").filter(Boolean)[0] ?? "";
@@ -47,7 +81,7 @@ export default function AdminGate({ sub: subProp }) {
   }
 
   if (!user) {
-    return <AdminLogin onSignIn={signIn} error={error} busy={false} />;
+    return <AdminLogin onSignIn={signIn} error={error} busy={signingIn} />;
   }
 
   if (!isAdmin) {
@@ -62,7 +96,7 @@ export default function AdminGate({ sub: subProp }) {
         </div>
         <h1 className="mt-4 font-display text-xl font-bold text-text">Access Restricted</h1>
         <p className="mt-2 text-sm text-text-dim">
-          <strong className="text-text">{user.email || user.displayName}</strong> is not an authorized administrator.
+          <strong className="text-text">{user.email || user.name || user.displayName}</strong> is not an authorized administrator.
           Configure <code className="text-accent">role = "admin"</code> in Firestore at{" "}
           <code className="text-accent">users/{user.uid}</code>, then reopen.
         </p>
@@ -74,9 +108,7 @@ export default function AdminGate({ sub: subProp }) {
   }
 
   if (sub === "logout") {
-    signOut();
-    navigate("/");
-    return null;
+    return <AdminLogout signOut={signOut} />;
   }
 
   if (sub === "moderation") return <Moderation />;

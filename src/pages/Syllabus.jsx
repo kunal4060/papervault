@@ -27,22 +27,37 @@ import {
 } from "../components/atoms.jsx";
 import { IcoDoc, IcoDownload, IcoEye, IcoChevron, IcoArrowLeft, IcoAlert } from "./admin/adminUi.jsx";
 
+/**
+ * href safety (same allowlist as PaperDetail's safeFileUrl): only https
+ * Cloudinary URLs — where syllabus/note PDFs are uploaded — may become
+ * links. javascript:/data:/foreign URLs from Firestore never render.
+ */
+function safeFileUrl(u) {
+  return typeof u === "string" && /^https:\/\/res\.cloudinary\.com\//i.test(u)
+    ? u
+    : null;
+}
+
+const str = (v) => (typeof v === "string" ? v : "");
+const strArray = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+
 // ------------------------------------------------------- subject list ---
-function SubjectList({ onOpen }) {
+function SubjectList({ onOpen, onRetry }) {
   const [q, setQ] = useState("");
   // Subjects Firestore se (useSubjects hook) — active, code-wise sorted.
-  const { data: rawSubjects, loading } = useSubjects();
+  const { data: rawSubjects, loading, error } = useSubjects();
   const list = useMemo(() => {
     const query = q.trim().toLowerCase();
-    return rawSubjects
+    return (Array.isArray(rawSubjects) ? rawSubjects : [])
+      .map((s) => ({ ...s, name: str(s.name), code: str(s.code), codes: strArray(s.codes) }))
       .filter(
         (s) =>
           !query ||
-          (s.name ?? "").toLowerCase().includes(query) ||
-          (s.code ?? "").toLowerCase().includes(query) ||
-          (s.codes ?? []).some((c) => c.toLowerCase().includes(query))
+          s.name.toLowerCase().includes(query) ||
+          s.code.toLowerCase().includes(query) ||
+          s.codes.some((c) => c.toLowerCase().includes(query))
       )
-      .sort((a, b) => String(a.code ?? "").localeCompare(String(b.code ?? "")));
+      .sort((a, b) => a.code.localeCompare(b.code));
   }, [q, rawSubjects]);
 
   return (
@@ -69,6 +84,19 @@ function SubjectList({ onOpen }) {
         {loading && (
           <p className="text-sm text-text-dim">Loading subjects…</p>
         )}
+        {!loading && error && (
+          <div className="rounded-[12px] border border-hairline bg-surface px-6 py-10 text-center lg:col-span-2">
+            <p className="font-display text-lg font-bold text-text">
+              Couldn't Load Subjects
+            </p>
+            <p className="mt-1 text-sm text-text-dim">
+              Something went wrong while fetching subjects. Check your connection and try again.
+            </p>
+            <Button className="mt-4" onClick={onRetry}>
+              Retry
+            </Button>
+          </div>
+        )}
         {!loading &&
           list.map((s) => (
             <button
@@ -85,7 +113,7 @@ function SubjectList({ onOpen }) {
                   {s.name}
                 </span>
                 <span className="mt-0.5 block truncate font-mono text-[11px] text-text-dim">
-                  {(s.codes ?? []).join(" · ")}
+                  {s.codes.join(" · ")}
                   {s.paperCount != null
                     ? ` · ${s.paperCount} papers`
                     : ""}
@@ -94,7 +122,7 @@ function SubjectList({ onOpen }) {
               <IcoChevron className="h-4 w-4 -rotate-90 shrink-0 text-text-dim" />
             </button>
           ))}
-        {!loading && list.length === 0 && (
+        {!loading && !error && list.length === 0 && (
           <p className="rounded-[12px] border border-dashed border-hairline px-6 py-10 text-center text-sm text-text-dim lg:col-span-2">
             No matching subjects found. Check course code and try again.
           </p>
@@ -106,7 +134,8 @@ function SubjectList({ onOpen }) {
 
 // ------------------------------------------------- syllabus PDF card ---
 function SyllabusPdfCard({ syllabus, code }) {
-  if (!syllabus?.pdfUrl) {
+  const pdfUrl = safeFileUrl(syllabus?.pdfUrl);
+  if (!pdfUrl) {
     return (
       <div className="flex items-center gap-3 rounded-[12px] border border-dashed border-hairline bg-surface px-4 py-5">
         <IcoAlert className="h-5 w-5 shrink-0 text-text-dim" />
@@ -128,17 +157,19 @@ function SyllabusPdfCard({ syllabus, code }) {
         </p>
         <p className="text-xs text-text-dim">
           Admin-verified · Updated{" "}
-          {syllabus.updatedAt
-            ? new Date(syllabus.updatedAt).toLocaleDateString("en-IN", {
-                month: "short",
-                year: "numeric",
-              })
-            : "—"}
+          {(() => {
+            const d = syllabus.updatedAt ? new Date(syllabus.updatedAt) : null;
+            return d && !Number.isNaN(d.getTime())
+              ? d.toLocaleDateString("en-IN", { month: "short", year: "numeric" })
+              : "—";
+          })()}
         </p>
       </div>
       <a
-        href={syllabus.pdfUrl}
+        href={pdfUrl}
         download
+        target="_blank"
+        rel="noopener noreferrer"
         aria-label="Download syllabus PDF"
         className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-[#0C0D10] transition-colors hover:bg-[#FFBE4D]"
       >
@@ -151,35 +182,45 @@ function SyllabusPdfCard({ syllabus, code }) {
 
 // ----------------------------------------------------------- note row ---
 function NoteRow({ note }) {
+  const fileUrl = safeFileUrl(note.fileUrl);
+  const title = str(note.title) || "Untitled note";
   return (
     <div className="flex items-center gap-3 rounded-[10px] border border-hairline bg-canvas px-3.5 py-3">
       <IcoDoc className="h-5 w-5 shrink-0 text-text-dim" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-text">{note.title}</p>
+        <p className="truncate text-sm font-semibold text-text">{title}</p>
         <p className="mt-0.5 flex items-center gap-2 text-xs text-text-dim">
-          <span className="font-mono tabular-nums">{note.pages} pages</span>
+          {Number.isFinite(Number(note.pages)) && note.pages != null && (
+            <span className="font-mono tabular-nums">{Number(note.pages)} pages</span>
+          )}
           {note.verified && <Badge tone="moss">Verified</Badge>}
         </p>
       </div>
-      <div className="flex shrink-0 gap-2">
-        <a
-          href={note.fileUrl}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Preview ${note.title}`}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] border border-hairline text-text transition-colors hover:border-text-dim hover:bg-surface-plus"
-        >
-          <IcoEye className="h-4 w-4" />
-        </a>
-        <a
-          href={note.fileUrl}
-          download
-          aria-label={`Download ${note.title}`}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] bg-accent text-[#0C0D10] transition-colors hover:bg-[#FFBE4D]"
-        >
-          <IcoDownload className="h-4 w-4" />
-        </a>
-      </div>
+      {fileUrl ? (
+        <div className="flex shrink-0 gap-2">
+          <a
+            href={fileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Preview ${title}`}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] border border-hairline text-text transition-colors hover:border-text-dim hover:bg-surface-plus"
+          >
+            <IcoEye className="h-4 w-4" />
+          </a>
+          <a
+            href={fileUrl}
+            download
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Download ${title}`}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] bg-accent text-[#0C0D10] transition-colors hover:bg-[#FFBE4D]"
+          >
+            <IcoDownload className="h-4 w-4" />
+          </a>
+        </div>
+      ) : (
+        <span className="shrink-0 text-xs text-text-dim">File unavailable</span>
+      )}
     </div>
   );
 }
@@ -244,9 +285,9 @@ function ModuleCard({ module, notes, aiPct, open, onToggle }) {
           {/* topics */}
           <MicroLabel>Topics</MicroLabel>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {(module.topics ?? []).map((t) => (
+            {strArray(module.topics).map((t, i) => (
               <span
-                key={t}
+                key={`${t}-${i}`}
                 className="rounded-full border border-hairline px-2.5 py-1 text-xs text-text-dim"
               >
                 {t}
@@ -260,7 +301,7 @@ function ModuleCard({ module, notes, aiPct, open, onToggle }) {
           </MicroLabel>
           <div className="mt-2 space-y-2">
             {notes.length > 0 ? (
-              notes.map((n) => <NoteRow key={n.id} note={n} />)
+              notes.map((n, i) => <NoteRow key={n.id ?? i} note={n} />)
             ) : (
               <p className="rounded-[10px] border border-dashed border-hairline px-4 py-4 text-center text-xs text-text-dim">
                 No lecture notes currently uploaded for this module.
@@ -274,15 +315,18 @@ function ModuleCard({ module, notes, aiPct, open, onToggle }) {
 }
 
 // ------------------------------------------------------- subject detail ---
-function SubjectDetail({ subjectId, onBack }) {
+function SubjectDetail({ subjectId, onBack, onRetry }) {
   // Subject Firestore se — doc id YA course code dono chalte hain
   // (resolveSubject; inactive = not found).
   const [subject, setSubject] = useState(null);
   const [subjectLoading, setSubjectLoading] = useState(true);
+  const [subjectError, setSubjectError] = useState(false);
   const [resolvedId, setResolvedId] = useState(null);
   useEffect(() => {
     let cancelled = false;
     setSubjectLoading(true);
+    setSubjectError(false);
+    setSubject(null);
     setResolvedId(null);
     resolveSubject(subjectId)
       .then((s) => {
@@ -296,6 +340,7 @@ function SubjectDetail({ subjectId, onBack }) {
         if (!cancelled) {
           setSubject(null);
           setResolvedId(null);
+          setSubjectError(true);
           setSubjectLoading(false);
         }
       });
@@ -305,34 +350,47 @@ function SubjectDetail({ subjectId, onBack }) {
   }, [subjectId]);
 
   // Syllabus + notes: useSyllabus hook (Firestore-backed) — resolved doc id se.
-  const { syllabus, notes, loading: sylLoading } = useSyllabus(resolvedId);
+  const { syllabus, notes, loading: sylLoading, error: sylError } = useSyllabus(resolvedId);
   const [openModule, setOpenModule] = useState(1);
+
+  // Reset per-subject UI state when navigating subject → subject
+  // (this component is not remounted by the router).
+  useEffect(() => {
+    setOpenModule(1);
+  }, [subjectId]);
 
   // notes grouped by module (from the hook — firebase-backed)
   const notesByModule = useMemo(() => {
     const map = {};
-    for (const n of notes) {
-      (map[n.syllabusModule] ??= []).push(n);
+    for (const n of Array.isArray(notes) ? notes : []) {
+      if (n && typeof n === "object") (map[n.syllabusModule] ??= []).push(n);
     }
     return map;
   }, [notes]);
 
   // AI % per module: aggregate of papers' analyses (Firestore getSubjectDetail).
   const [aiByModule, setAiByModule] = useState({});
+  const [aiError, setAiError] = useState(false);
   useEffect(() => {
     let cancelled = false;
+    // Clear the previous subject's AI % immediately — never show stale
+    // percentages under a different subject while the fetch runs/fails.
+    setAiByModule({});
+    setAiError(false);
     if (!resolvedId) return;
     getSubjectDetail(resolvedId)
       .then((detail) => {
         if (cancelled) return;
         const map = {};
-        for (const t of detail?.aggregateTopics ?? []) {
-          map[t.module] = t.avgPercentage;
+        for (const t of Array.isArray(detail?.aggregateTopics) ? detail.aggregateTopics : []) {
+          if (t && Number.isFinite(Number(t.avgPercentage))) {
+            map[t.module] = Number(t.avgPercentage);
+          }
         }
         setAiByModule(map);
       })
       .catch(() => {
-        /* AI % fail → modules still render, section hides gracefully */
+        if (!cancelled) setAiError(true);
       });
     return () => {
       cancelled = true;
@@ -344,15 +402,27 @@ function SubjectDetail({ subjectId, onBack }) {
   if (!loading && !subject) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-10 text-center">
-        <p className="text-text-dim">Subject record not found.</p>
-        <Button variant="secondary" className="mt-4" onClick={onBack}>
-          Subjects
-        </Button>
+        <p className="font-display text-lg font-bold text-text">
+          {subjectError ? "Couldn't Load This Subject" : "Subject record not found."}
+        </p>
+        {subjectError && (
+          <p className="mt-1 text-sm text-text-dim">
+            Something went wrong while fetching this subject. Check your connection and try again.
+          </p>
+        )}
+        <div className="mt-4 flex items-center justify-center gap-2.5">
+          {subjectError && <Button onClick={onRetry}>Retry</Button>}
+          <Button variant="secondary" onClick={onBack}>
+            Subjects
+          </Button>
+        </div>
       </div>
     );
   }
 
-  const modules = syllabus?.modules ?? [];
+  const modules = (Array.isArray(syllabus?.modules) ? syllabus.modules : []).filter(
+    (m) => m && typeof m === "object"
+  );
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 md:max-w-5xl md:py-10 lg:max-w-7xl xl:max-w-[1400px]">
@@ -386,7 +456,7 @@ function SubjectDetail({ subjectId, onBack }) {
                 {subject.name}
               </h1>
               <p className="mt-1 font-mono text-xs text-text-dim md:mt-2">
-                {(subject.codes ?? []).join(" · ")} · Sem {subject.semester} ·{" "}
+                {strArray(subject.codes).join(" · ")} · Sem {subject.semester} ·{" "}
                 {subject.program}
               </p>
             </div>
@@ -400,7 +470,22 @@ function SubjectDetail({ subjectId, onBack }) {
             <h2 className="font-display text-lg font-bold md:text-xl">
               Modules <span className="text-text-dim">({modules.length})</span>
             </h2>
-            {modules.length === 0 && (
+            {sylError && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-brick/30 bg-brick/5 px-4 py-3" role="alert">
+                <p className="text-sm font-medium text-brick">
+                  Couldn't load the syllabus and notes for this subject.
+                </p>
+                <Button variant="secondary" className="!min-h-[44px] !px-4 !text-[13px]" onClick={onRetry}>
+                  Retry
+                </Button>
+              </div>
+            )}
+            {!sylError && aiError && modules.length > 0 && (
+              <p className="text-xs text-text-dim">
+                AI topic weightage couldn't be loaded right now — modules and notes are unaffected.
+              </p>
+            )}
+            {!sylError && modules.length === 0 && (
               <p className="rounded-[12px] border border-dashed border-hairline px-6 py-10 text-center text-sm text-text-dim">
                 Syllabus modules have not yet been indexed for this subject.
               </p>
@@ -430,21 +515,26 @@ export default function Syllabus({ subjectId }) {
   // subjectId seedha URL se aata hai (App.jsx) — koi local state nahi.
   // SubjectList click → hash change → App re-render → naya subjectId.
   const openSubject = (id) => {
-    navigate(`/syllabus/${id}`);
+    navigate(`/syllabus/${encodeURIComponent(id)}`);
   };
+  // Bumping the key remounts the view, re-running its data hooks (retry).
+  const [retryKey, setRetryKey] = useState(0);
+  const onRetry = () => setRetryKey((k) => k + 1);
 
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
       {subjectId ? (
         <SubjectDetail
+          key={retryKey}
           subjectId={subjectId}
+          onRetry={onRetry}
           onBack={() => {
             navigate("/syllabus");
           }}
         />
       ) : (
-        <SubjectList onOpen={openSubject} />
+        <SubjectList key={retryKey} onOpen={openSubject} onRetry={onRetry} />
       )}
     </div>
   );

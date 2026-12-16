@@ -17,12 +17,12 @@ export function stashReuploadDraft(upload) {
     sessionStorage.setItem(
       REUPLOAD_KEY,
       JSON.stringify({
-        subjectId: upload.subjectId,
-        code: upload.subjectCode,
-        examType: upload.examType,
-        year: upload.year,
-        slot: upload.slot,
-        faculty: upload.faculty || "",
+        subjectId: typeof upload.subjectId === "string" ? upload.subjectId : "",
+        code: typeof upload.subjectCode === "string" ? upload.subjectCode : "",
+        examType: typeof upload.examType === "string" ? upload.examType : "",
+        year: Number.isFinite(Number(upload.year)) ? Number(upload.year) : "",
+        slot: typeof upload.slot === "string" ? upload.slot : "",
+        faculty: typeof upload.faculty === "string" ? upload.faculty : "",
       })
     );
     return true;
@@ -36,7 +36,18 @@ export function consumeReuploadDraft() {
   try {
     const raw = sessionStorage.getItem(REUPLOAD_KEY);
     sessionStorage.removeItem(REUPLOAD_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (!draft || typeof draft !== "object" || Array.isArray(draft)) return null;
+    const str = (v) => (typeof v === "string" ? v : "");
+    return {
+      subjectId: str(draft.subjectId),
+      code: str(draft.code),
+      examType: str(draft.examType),
+      year: Number.isFinite(Number(draft.year)) && draft.year !== "" ? Number(draft.year) : "",
+      slot: str(draft.slot),
+      faculty: str(draft.faculty),
+    };
   } catch {
     return null;
   }
