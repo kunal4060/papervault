@@ -24,6 +24,7 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-hairline bg-canvas-subtle/80 backdrop-blur-xl transition-colors duration-300">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-black">Skip to content</a>
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 lg:h-[4.5rem] lg:max-w-7xl lg:px-6 xl:max-w-[1400px]">
         {/* Official Brand Logo */}
         <Link to="/" className="group flex shrink-0 items-center">
@@ -39,7 +40,7 @@ export default function Navbar() {
                 key={l.label}
                 to={l.to}
                 aria-current={active ? "page" : undefined}
-                className={`rounded-full px-3 py-2 text-[14px] font-medium transition-all duration-200 lg:px-4 ${
+                className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-2 text-[14px] font-medium transition-all duration-200 lg:px-4 ${
                   active
                     ? "border border-hairline-bright bg-surface-plus text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                     : "text-text-dim hover:bg-surface hover:text-white"
@@ -52,7 +53,7 @@ export default function Navbar() {
 
           <Link
             to="/upload"
-            className="metallic-button ml-2 inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl px-4 text-[13.5px] font-bold text-canvas lg:ml-3 lg:px-5 shadow-[0_2px_14px_rgba(255,255,255,0.15)] transition-all duration-200"
+            className="metallic-button ml-2 inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-4 text-[13.5px] font-bold text-canvas lg:ml-3 lg:px-5 shadow-[0_2px_14px_rgba(255,255,255,0.15)] transition-all duration-200"
           >
             <Icon name="upload" size={16} />
             Upload
@@ -63,7 +64,7 @@ export default function Navbar() {
             (user ? (
               <div className="relative ml-1">
                 <button
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-hairline-bright bg-surface-plus font-display text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition-transform hover:scale-105"
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-hairline-bright bg-surface-plus font-display text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition-transform hover:scale-105"
                   onClick={() => setMenuOpen((v) => !v)}
                   aria-label="Account menu"
                   aria-expanded={menuOpen}
@@ -104,7 +105,7 @@ export default function Navbar() {
             ) : (
               <button
                 onClick={signIn}
-                className="ml-1 inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-xl px-3 text-[13.5px] font-semibold text-text-dim lg:px-4 transition-colors hover:bg-surface hover:text-white"
+                className="ml-1 inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-xl px-3 text-[13.5px] font-semibold text-text-dim lg:px-4 transition-colors hover:bg-surface hover:text-white"
               >
                 Sign In
               </button>
