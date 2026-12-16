@@ -28,11 +28,13 @@ import { uploadPaperPDF } from "../lib/cloudinary.js"; // Cloudinary (free tier)
 import { checkDuplicate } from "../ai/duplicateCheck.js";
 import { sha256Hex } from "../utils/fileHash.js";
 import { buildPaperFileName } from "../utils/fileName.js";
+import { pdfFileError, validatePdfFile } from "../utils/validatePdf.js";
 import Icon from "../components/Icon.jsx";
 import Navbar from "../components/Navbar.jsx";
 import {
   Button,
   Card,
+  EXAM_TYPES,
   ExamChips,
   FieldLabel,
   Input,
@@ -43,22 +45,6 @@ import {
 } from "../components/atoms.jsx";
 import { consumeReuploadDraft } from "./reuploadDraft.js";
 
-const MAX_BYTES = 25 * 1024 * 1024; // 25MB (BACKEND_PLAN §7 FILE_TOO_LARGE)
-
-/**
- * Magic-byte sniff: file ke pehle 5 bytes "%PDF-" hone chahiye.
- * Extension/MIME type spoofing se bachne ke liye (client-side first check;
- * asli enforcement Cloudinary preset ke "Allowed formats" se hota hai).
- */
-async function isRealPdf(file) {
-  try {
-    const buf = await file.slice(0, 5).arrayBuffer();
-    const head = String.fromCharCode(...new Uint8Array(buf));
-    return head === "%PDF-";
-  } catch {
-    return false;
-  }
-}
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: CURRENT_YEAR - 2019 }, (_, i) => CURRENT_YEAR - i);
 const SLOT_SUGGESTIONS = ["A1", "B2", "C1", "D2", "E1", "F1", "G1", "G2"];
@@ -359,24 +345,25 @@ export default function Upload() {
       })
     )
       e.code = "Course code not found in archive registry.";
-    if (!examType) e.examType = "Please select an exam type.";
-    if (!year) e.year = "Please select an academic year.";
-    if (!slot.trim()) e.slot = "Please enter examination slot (e.g., F1).";
-    if (!nextFile) {
-      e.file = "Please select a PDF file.";
-    } else {
-      const isPdf =
-        nextFile.type === "application/pdf" ||
-        /\.pdf$/i.test(nextFile.name || "");
-      if (!isPdf) e.file = "INVALID_FILE — Only PDF documents are permitted."; // §7 code
-      else if (nextFile.size > MAX_BYTES)
-        e.file = `FILE_TOO_LARGE — File is ${formatSize(nextFile.size)}, maximum allowed is 25MB.`; // §7 code
-    }
+    if (!EXAM_TYPES.includes(examType)) e.examType = "Please select an exam type.";
+    if (!YEARS.includes(Number(year))) e.year = "Please select an academic year.";
+    const slotClean = slot.trim().toUpperCase();
+    if (!/^[A-Z]{1,3}\d{1,2}(\+[A-Z]{1,3}\d{1,2})?$/.test(slotClean) || slotClean.length > 8)
+      e.slot = "Enter a valid slot (e.g., F1 or A1+TA1).";
+    if (faculty.trim().length > 80) e.faculty = "Faculty name is too long (max 80 characters).";
+    const fileErr = pdfFileError(nextFile);
+    if (fileErr) e.file = fileErr;
     setErrors(e);
     return Object.keys(e).length === 0;
   }
 
   function handleFile(f) {
+    const err = pdfFileError(f);
+    if (err) {
+      setFile(null);
+      setErrors((p) => ({ ...p, file: err }));
+      return;
+    }
     setFile(f);
     setErrors((p) => ({ ...p, file: undefined }));
   }
@@ -385,9 +372,11 @@ export default function Upload() {
   async function runCheck() {
     if (!validate()) return;
     if (!selectedSubject) return; // validate() already flagged it
-    // Magic-byte sniff: verify %PDF- header to prevent spoofing
-    if (!(await isRealPdf(file))) {
-      setErrors((p) => ({ ...p, file: "INVALID_FILE — File does not appear to be a valid PDF document." }));
+    // Full PDF check (type/size + magic bytes) — covers any path that
+    // bypassed handleFile, e.g. a re-upload draft.
+    const fileErr = await validatePdfFile(file);
+    if (fileErr) {
+      setErrors((p) => ({ ...p, file: fileErr }));
       return;
     }
     cancelled.current = false;
@@ -616,11 +605,11 @@ export default function Upload() {
             </FieldLabel>
           </div>
 
-          <FieldLabel label="Faculty (optional)" htmlFor="upload-faculty">
+          <FieldLabel label="Faculty (optional)" htmlFor="upload-faculty" error={errors.faculty}>
             <Input
               id="upload-faculty"
               value={faculty}
-              onChange={(e) => setFaculty(e.target.value)}
+              onChange={(e) => { setFaculty(e.target.value); setErrors((p) => ({ ...p, faculty: undefined })); }}
               placeholder="e.g. Dr. Rajesh Kumar"
               maxLength={80}
             />
