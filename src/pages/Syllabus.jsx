@@ -62,7 +62,7 @@ function SubjectList({ onOpen }) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search course code or subject title… e.g. CSE3002"
           aria-label="Search subjects"
-          className="min-h-[44px] w-full rounded-[10px] border border-hairline bg-surface-plus px-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim/80 focus:border-accent focus:outline-none"
+          className="min-h-[44px] w-full rounded-[10px] border border-hairline-bright bg-surface-plus px-4 font-mono text-sm text-text placeholder:font-body placeholder:text-text-dim focus:border-accent focus:outline-none"
         />
       </div>
 
@@ -144,7 +144,7 @@ function SyllabusPdfCard({ syllabus, code }) {
         href={syllabus.pdfUrl}
         download
         aria-label="Download syllabus PDF"
-        className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-[#0C0D10] transition-colors hover:bg-[#FFBE4D]"
+        className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-semibold text-[#0C0D10] transition-colors hover:bg-white"
       >
         <IcoDownload className="h-4 w-4" />
         <span className="hidden sm:inline">Download</span>
@@ -179,7 +179,7 @@ function NoteRow({ note }) {
           href={note.fileUrl}
           download
           aria-label={`Download ${note.title}`}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] bg-accent text-[#0C0D10] transition-colors hover:bg-[#FFBE4D]"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] bg-accent text-[#0C0D10] transition-colors hover:bg-white"
         >
           <IcoDownload className="h-4 w-4" />
         </a>
@@ -385,7 +385,7 @@ function SubjectDetail({ subjectId, onBack }) {
       </button>
 
       {loading ? (
-        <div className="space-y-3" aria-label="Loading syllabus">
+        <div className="space-y-3" role="status" aria-label="Loading syllabus">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
@@ -457,6 +457,7 @@ export default function Syllabus({ subjectId }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
+      <main id="main">
       {subjectId ? (
         <SubjectDetail
           subjectId={subjectId}
@@ -467,6 +468,7 @@ export default function Syllabus({ subjectId }) {
       ) : (
         <SubjectList onOpen={openSubject} />
       )}
+      </main>
     </div>
   );
 }
