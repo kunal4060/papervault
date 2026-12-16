@@ -45,13 +45,3 @@ export async function extractText(file, maxChars = 2000) {
   console.warn("[pdfText] no text extracted");
   return "";
 }
-
-/**
- * Extract FULL text (for AI paper analysis, §5B). More pages, larger cap.
- * @param {File} file
- * @param {number} [maxChars=12000]
- * @returns {Promise<string>}
- */
-export async function extractFullText(file, maxChars = 12000) {
-  return extractText(file, maxChars);
-}
