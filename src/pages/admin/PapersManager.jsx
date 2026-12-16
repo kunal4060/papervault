@@ -36,8 +36,8 @@ function EditRow({ paper, onSave, onCancel }) {
       <MicroLabel>Edit metadata · {paper.fileName ?? paper.id}</MicroLabel>
       <div className="mt-2.5 grid grid-cols-2 gap-2.5 md:grid-cols-4">
         <div>
-          <FieldLabel>Exam</FieldLabel>
-          <Select value={examType} onChange={(e) => setExamType(e.target.value)}>
+          <FieldLabel htmlFor={`pm-exam-${paper.id}`}>Exam</FieldLabel>
+          <Select id={`pm-exam-${paper.id}`} value={examType} onChange={(e) => setExamType(e.target.value)}>
             {EXAMS.map((x) => (
               <option key={x} value={x}>
                 {x}
@@ -46,8 +46,9 @@ function EditRow({ paper, onSave, onCancel }) {
           </Select>
         </div>
         <div>
-          <FieldLabel>Year</FieldLabel>
+          <FieldLabel htmlFor={`pm-year-${paper.id}`}>Year</FieldLabel>
           <Input
+            id={`pm-year-${paper.id}`}
             type="number"
             min="2020"
             max="2030"
@@ -57,8 +58,9 @@ function EditRow({ paper, onSave, onCancel }) {
           />
         </div>
         <div>
-          <FieldLabel>Slot</FieldLabel>
+          <FieldLabel htmlFor={`pm-slot-${paper.id}`}>Slot</FieldLabel>
           <Input
+            id={`pm-slot-${paper.id}`}
             value={slot ?? ""}
             onChange={(e) => setSlot(e.target.value)}
             className="font-mono uppercase"
@@ -66,8 +68,9 @@ function EditRow({ paper, onSave, onCancel }) {
           />
         </div>
         <div>
-          <FieldLabel>Faculty</FieldLabel>
+          <FieldLabel htmlFor={`pm-faculty-${paper.id}`}>Faculty</FieldLabel>
           <Input
+            id={`pm-faculty-${paper.id}`}
             value={faculty}
             onChange={(e) => setFaculty(e.target.value)}
             placeholder="Optional"
