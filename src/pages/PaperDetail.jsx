@@ -406,7 +406,7 @@ function ReportPanel({ paperId, onClose }) {
                 value={r.value}
                 checked={reason === r.value}
                 onChange={() => setReason(r.value)}
-                className="accent-[#FFB224]"
+                className="accent-white"
               />
               {r.label}
             </label>
@@ -416,7 +416,8 @@ function ReportPanel({ paperId, onClose }) {
             onChange={(e) => setDetails(e.target.value)}
             rows={2}
             placeholder="Additional details (optional)…"
-            className="mt-2 min-h-[48px] w-full rounded-[10px] border border-hairline bg-canvas px-4 py-3 text-sm text-text placeholder:text-text-dim focus:border-accent focus:outline-none"
+            aria-label="Additional details (optional)"
+            className="mt-2 min-h-[48px] w-full rounded-[10px] border border-hairline-bright bg-canvas px-4 py-3 text-sm text-text placeholder:text-text-dim focus:border-accent focus:outline-none"
           />
           {state === "error" && (
             <p className="text-[13px] text-brick">
@@ -577,7 +578,7 @@ export default function PaperDetail({ paperId }) {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-      <main className="mx-auto max-w-6xl px-4 pb-16 md:pb-24 lg:max-w-7xl xl:max-w-[1400px]">
+      <main id="main" className="mx-auto max-w-6xl px-4 pb-16 md:pb-24 lg:max-w-7xl xl:max-w-[1400px]">
         <div className="pt-6">
           <Link
             to={subject ? `/papers/${subject.id}` : "/papers"}
