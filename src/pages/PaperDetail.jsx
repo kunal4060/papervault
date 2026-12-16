@@ -12,6 +12,7 @@ import {
   submitReport,
 } from "../firebase/db.js";
 import { useAuth } from "../hooks/useAuth.js";
+import { ErrorState } from "../components/atoms.jsx";
 import { formatDate } from "../utils/format.js";
 import { callGemini, GEMINI_CONNECTED } from "../ai/gemini.js";
 
@@ -457,12 +458,15 @@ export default function PaperDetail({ paperId }) {
   // remount hota hai, phir bhi effect paperId pe re-run hota hai.
   const [paper, setPaper] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   const [showReport, setShowReport] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
   const viewerRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
+    setLoadError(false);
     setLoading(true);
     getPaper(paperId)
       .then((p) => {
@@ -474,13 +478,14 @@ export default function PaperDetail({ paperId }) {
       .catch(() => {
         if (!cancelled) {
           setPaper(null);
+          setLoadError(true);
           setLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [paperId]);
+  }, [paperId, nonce]);
 
   // Bookmark state paper load hone ke baad sync karo.
   useEffect(() => {
@@ -568,7 +573,7 @@ export default function PaperDetail({ paperId }) {
 
   const shareHref = paper
     ? `https://wa.me/?text=${encodeURIComponent(
-        `${paper.fileName} — Download from PaperVault:\n${window.location.href}`
+        `${paper.fileName} — Download from PaperVault:\n${window.location.origin}${import.meta.env.BASE_URL}paper/${encodeURIComponent(paper.id)}`
       )}`
     : "#";
 
@@ -591,6 +596,8 @@ export default function PaperDetail({ paperId }) {
 
         {loading ? (
           <p className="pt-10 text-sm text-text-dim">Loading paper details…</p>
+        ) : loadError ? (
+          <div className="mt-4"><ErrorState title="Couldn't load this paper" onRetry={() => setNonce((n) => n + 1)} /></div>
         ) : !paper ? (
           <div className="mt-4 rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
