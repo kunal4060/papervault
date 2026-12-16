@@ -193,31 +193,15 @@ export function PaperRow({ paper }) {
 }
 
 // --------------------------------------------------------------------------
-// AiInsightCard — Neural analytical data card
-// --------------------------------------------------------------------------
-export function AiInsightCard({ insight }) {
-  return (
-    <div className="metallic-card relative overflow-hidden rounded-2xl border-l-2 border-l-white p-5 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[#2A2A2A] pb-3">
-        <p className="flex min-w-0 items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-white">
-          <Icon name="spark" size={14} className="shrink-0 text-white" /> AI SYNTHESIS // PATTERN
-        </p>
-        <span className="coord-marker hidden sm:inline-block">NEURAL-MODEL-1.5</span>
-      </div>
-      <p className="mt-3.5 text-[14px] leading-relaxed text-[#E8E8E8] md:text-[15px]">
-        {insight.tip ?? insight.syllabusCoverage}
-      </p>
-    </div>
-  );
-}
-
-// --------------------------------------------------------------------------
 // ExamCountdown — Spatial chronometer alert banner
 // --------------------------------------------------------------------------
 export function ExamCountdown({ countdown }) {
   if (!countdown || countdown.daysLeft > 30) return null;
-  const label =
-    countdown.daysLeft === 0
+  const label = countdown.ongoing
+    ? countdown.daysLeft <= 1
+      ? "Ends today!"
+      : `Ongoing — ends in ${countdown.daysLeft} days`
+    : countdown.daysLeft === 0
       ? "Starts today!"
       : countdown.daysLeft === 1
         ? "Starts tomorrow!"
