@@ -7,6 +7,7 @@ import SubjectCard from "../components/SubjectCard.jsx";
 import { useSubjects } from "../hooks/useSubjects.js";
 import { usePapers } from "../hooks/usePapers.js";
 import { resolveSubject } from "../firebase/db.js";
+import { ErrorState } from "../components/atoms.jsx";
 
 /**
  * PaperVault — Papers page (Archive Noir).
@@ -74,7 +75,7 @@ function SubjectGrid() {
   const [query, setQuery] = useState(() => searchParams.get("q") || "");
 
   // Subjects Firestore se (useSubjects hook) — active, code-wise sorted.
-  const { data: rawSubjects, loading } = useSubjects();
+  const { data: rawSubjects, loading, error, refetch } = useSubjects();
   const subjects = useMemo(
     () => rawSubjects.map((s) => ({ ...s, codes: s.codes ?? [] })),
     [rawSubjects]
@@ -124,6 +125,8 @@ function SubjectGrid() {
       <div className="mt-6">
         {loading ? (
           <p className="text-sm text-text-dim">Loading archive subjects…</p>
+        ) : error ? (
+          <ErrorState title="Couldn't load subjects" onRetry={refetch} />
         ) : filtered.length === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
@@ -342,8 +345,11 @@ function SubjectDetail({ subjectId }) {
   const [subject, setSubject] = useState(null);
   const [subjectLoading, setSubjectLoading] = useState(true);
   const [resolvedId, setResolvedId] = useState(null);
+  const [subjectError, setSubjectError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setSubjectError(false);
     setSubjectLoading(true);
     setResolvedId(null);
     resolveSubject(subjectId)
@@ -358,16 +364,17 @@ function SubjectDetail({ subjectId }) {
         if (!cancelled) {
           setSubject(null);
           setResolvedId(null);
+          setSubjectError(true);
           setSubjectLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [subjectId]);
+  }, [subjectId, nonce]);
 
   // Approved papers Firestore se (usePapers hook) — resolved doc id se.
-  const { data: rawPapers, loading: papersLoading } = usePapers(resolvedId);
+  const { data: rawPapers, loading: papersLoading, error: papersError, refetch: refetchPapers } = usePapers(resolvedId);
   const papers = useMemo(
     () => rawPapers.map((p) => ({ ...p, downloads: p.downloads ?? 0 })),
     [rawPapers]
@@ -406,6 +413,16 @@ function SubjectDetail({ subjectId }) {
     return (
       <div className="mx-auto max-w-6xl px-4 pb-16 lg:max-w-7xl xl:max-w-[1400px]">
         <p className="pt-10 text-sm text-text-dim">Loading subject archive…</p>
+      </div>
+    );
+  }
+
+  if (subjectError) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 pb-16 lg:max-w-7xl xl:max-w-[1400px]">
+        <div className="mt-10">
+          <ErrorState title="Couldn't load this subject" onRetry={() => setNonce((n) => n + 1)} />
+        </div>
       </div>
     );
   }
@@ -517,7 +534,9 @@ function SubjectDetail({ subjectId }) {
 
       {/* Papers */}
       <div className="mt-6">
-        {visibleCount === 0 ? (
+        {papersError ? (
+          <ErrorState title="Couldn't load papers" onRetry={refetchPapers} />
+        ) : visibleCount === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface p-8 text-center">
             <p className="font-display text-lg font-bold text-text">
               No papers found
