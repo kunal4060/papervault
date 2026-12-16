@@ -8,12 +8,13 @@
  * Live Firestore via src/hooks/useChat.js — real-time messages, no mock.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../components/Icon.jsx";
 import Navbar from "../components/Navbar.jsx";
 import { useAuth } from "../hooks/useAuth.js";
 import { useChat } from "../hooks/useChat.js";
 import { getChatRooms } from "../firebase/db.js";
+import { ErrorState } from "../components/atoms.jsx";
 
 /* ------------------------------------------------------------------ */
 /* linkify: http(s) URLs + www. become anchors                          */
@@ -118,33 +119,34 @@ export default function Chat() {
   const { user, loading: authLoading, signIn } = useAuth();
   const [roomId, setRoomId] = useState("lobby");
   const [rooms, setRooms] = useState([]);
-  const { messages, loading, sendMessage, deleteMessage } = useChat(roomId);
+  const { messages, loading, error: chatError, refetch: refetchChat, sendMessage, deleteMessage } = useChat(roomId);
 
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [roomsError, setRoomsError] = useState(false);
+  const [sendError, setSendError] = useState("");
 
   const bottomRef = useRef(null);
 
   // load rooms: lobby + one per active subject (live Firestore)
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await getChatRooms();
-        if (cancelled) return;
-        setRooms(list);
-        // keep selection valid when the list arrives
-        setRoomId((cur) =>
-          list.some((r) => r.id === cur) ? cur : (list[0]?.id ?? "lobby")
-        );
-      } catch (err) {
-        console.error("[Chat] rooms load failed:", err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const loadRooms = useCallback(async () => {
+    try {
+      const list = await getChatRooms();
+      setRooms(list);
+      setRoomsError(false);
+      // keep selection valid when the list arrives
+      setRoomId((cur) =>
+        list.some((r) => r.id === cur) ? cur : (list[0]?.id ?? "lobby")
+      );
+    } catch (err) {
+      console.error("[Chat] rooms load failed:", err);
+      setRoomsError(true);
+    }
   }, []);
+
+  useEffect(() => {
+    loadRooms();
+  }, [loadRooms]);
 
   // Firestore already orders by createdAt asc; copy defensively.
   const allVisible = useMemo(() => [...messages], [messages]);
@@ -163,11 +165,13 @@ export default function Chat() {
     const text = draft.trim();
     if (!text) return;
     setSending(true);
+    setSendError("");
     try {
       await sendMessage(text, user);
       setDraft("");
     } catch (err) {
       console.error("[Chat] send failed:", err);
+      setSendError("Message didn't send — check your connection and try again.");
     } finally {
       setSending(false);
     }
@@ -197,6 +201,10 @@ export default function Chat() {
           {rooms.length} rooms
         </span>
       </div>
+
+      {roomsError && rooms.length === 0 && (
+        <ErrorState title="Couldn't load chat rooms" onRetry={loadRooms} className="mb-3 p-4" />
+      )}
 
       {/* room rail (mobile) */}
       <div className="rail -mx-4 mb-3 flex gap-2 overflow-x-auto px-4 lg:hidden">
@@ -285,6 +293,8 @@ export default function Chat() {
                   </div>
                 ))}
               </div>
+            ) : chatError ? (
+              <div className="flex h-full items-center justify-center"><ErrorState title="Couldn't load messages" onRetry={refetchChat} /></div>
             ) : allVisible.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
                 <Icon name="spark" size={28} className="text-text-dim" />
@@ -309,6 +319,10 @@ export default function Chat() {
             )}
             <div ref={bottomRef} />
           </div>
+
+          {sendError && (
+            <p role="alert" className="border-t border-hairline px-4 pt-2 text-xs font-medium text-brick">{sendError}</p>
+          )}
 
           {/* composer / login gate */}
           {authLoading ? (
