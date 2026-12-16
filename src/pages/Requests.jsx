@@ -100,7 +100,7 @@ function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin })
         {fulfilled ? (
           <Link
             to="/papers"
-            className="metallic-button-secondary inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-all hover:text-moss"
+            className="metallic-button-secondary inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-all hover:text-moss"
           >
             <Icon name="file" size={15} />
             View paper
@@ -109,7 +109,7 @@ function RequestCard({ req, subject, hasUpvoted, canUpvote, onUpvote, onLogin })
           <button
             onClick={() => (canUpvote ? onUpvote(req.id) : onLogin())}
             disabled={hasUpvoted}
-            className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-bold transition-all ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-bold transition-all ${
               hasUpvoted
                 ? "border border-hairline-bright bg-surface-plus text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                 : "metallic-button text-canvas shadow-[0_2px_12px_rgba(255,255,255,0.2)]"
@@ -233,7 +233,7 @@ export default function Requests() {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-    <div className="mx-auto max-w-4xl px-4 pb-16 pt-6 lg:max-w-7xl lg:pt-10 xl:max-w-[1400px]">
+    <main id="main" className="mx-auto max-w-4xl px-4 pb-16 pt-6 lg:max-w-7xl lg:pt-10 xl:max-w-[1400px]">
       {/* header */}
       <p className="micro">Request board</p>
       <div className="mt-1 flex flex-col items-start justify-between gap-3 sm:flex-row">
@@ -242,7 +242,7 @@ export default function Requests() {
         </h1>
         <button
           onClick={() => (user ? setShowForm((v) => !v) : signIn())}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-canvas shadow-[0_4px_20px_-4px_rgba(255,178,36,0.5)] transition-all duration-200 hover:-translate-y-px hover:bg-[#FFBE4D] lg:px-5"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-canvas shadow-[0_4px_20px_-4px_rgba(255,178,36,0.5)] transition-all duration-200 hover:-translate-y-px hover:bg-white lg:px-5"
         >
           <Icon name={showForm ? "close" : "upload"} size={15} />
           {showForm ? "Close" : "Request a paper"}
@@ -269,7 +269,7 @@ export default function Requests() {
             id="req-subject"
             value={formSubject}
             onChange={(e) => setFormSubject(e.target.value)}
-            className="min-h-[44px] w-full rounded-lg border border-hairline bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
+            className="min-h-[44px] w-full rounded-lg border border-hairline-bright bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
           >
             <option value="">Select…</option>
             {activeSubjects.map((s) => (
@@ -288,7 +288,7 @@ export default function Requests() {
             id="req-year"
             value={formYear}
             onChange={(e) => setFormYear(Number(e.target.value))}
-            className="min-h-[44px] w-full rounded-lg border border-hairline bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
+            className="min-h-[44px] w-full rounded-lg border border-hairline-bright bg-canvas px-3 text-sm text-text focus:border-accent-dim focus:outline-none"
           >
             {YEARS.map((y) => (
               <option key={y} value={y}>
@@ -324,7 +324,7 @@ export default function Requests() {
           <button
             type="submit"
             disabled={!formSubject}
-            className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-canvas transition-all duration-200 hover:-translate-y-px hover:bg-[#FFBE4D] disabled:opacity-40 sm:w-auto sm:px-6 lg:mt-5"
+            className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-canvas transition-all duration-200 hover:-translate-y-px hover:bg-white disabled:opacity-40 sm:w-auto sm:px-6 lg:mt-5"
           >
             <Icon name="send" size={15} />
             Submit request
@@ -389,7 +389,7 @@ export default function Requests() {
           </div>
         )}
       </div>
-    </div>
+    </main>
     </div>
   );
 }
