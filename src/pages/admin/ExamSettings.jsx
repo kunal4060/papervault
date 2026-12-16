@@ -73,7 +73,9 @@ export default function ExamSettings() {
     };
   }, []);
 
-  const valid = startDate && endDate && startDate <= endDate;
+  const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD local
+  const stale = endDate && endDate < today;
+  const valid = startDate && endDate && startDate <= endDate && !stale;
 
   const save = async () => {
     if (!valid || saving) return;
@@ -91,6 +93,25 @@ export default function ExamSettings() {
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
       setError(e?.message ? `Failed to save settings: ${e.message}` : "Failed to save settings.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const clearCountdown = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    setSaved(false);
+    try {
+      await saveExamCountdown({ examType, startDate: "", endDate: "", label: "" });
+      setStartDate("");
+      setEndDate("");
+      setLabel("");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (e) {
+      setError(e?.message ? `Failed to clear settings: ${e.message}` : "Failed to clear settings.");
     } finally {
       setSaving(false);
     }
@@ -177,9 +198,14 @@ export default function ExamSettings() {
                 />
               </div>
             </div>
-            {!valid && startDate && endDate && (
+            {startDate && endDate && startDate > endDate && (
               <p className="text-[13px] text-brick">
                 End date cannot be prior to start date.
+              </p>
+            )}
+            {stale && (
+              <p className="text-[13px] text-brick">
+                These dates are in the past — the homepage banner is hidden. Pick the next exam window.
               </p>
             )}
 
@@ -191,7 +217,7 @@ export default function ExamSettings() {
                 id="exam-label"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                placeholder="e.g. 31 Oct – 6 Nov 2026 · All examination slots"
+                placeholder="e.g. All examination slots · Morning & afternoon"
                 rows={2}
               />
               <p className="mt-1 text-xs text-text-dim">
@@ -205,6 +231,14 @@ export default function ExamSettings() {
               className="w-full"
             >
               {saving ? "Saving…" : "Save Countdown Settings"}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={clearCountdown}
+              disabled={saving || (!startDate && !endDate && !label)}
+              className="w-full"
+            >
+              Clear countdown
             </Button>
           </div>
         </Card>
