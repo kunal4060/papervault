@@ -218,8 +218,8 @@ export default function NotesManager() {
             />
           </div>
           <div>
-            <FieldLabel>PDF file</FieldLabel>
-            <label className="inline-flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-[10px] border border-hairline bg-surface-plus px-4 text-sm text-text transition-colors hover:border-text-dim">
+            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-text-dim" aria-hidden="true">PDF file</span>
+            <label className="inline-flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-[10px] border border-hairline bg-surface-plus px-4 text-sm text-text transition-colors hover:border-text-dim focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-canvas">
               <IcoUpload className="h-4 w-4 text-text-dim" />
               <span className="truncate text-text-dim">
                 {fileName || "Choose PDF…"}
