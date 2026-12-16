@@ -9,15 +9,15 @@
   --color-surface-plus: #161616;   /* Elevated graphite */
   --color-surface-hover: #202020;  /* Charcoal hover */
   --color-hairline: #2A2A2A;       /* Precision dark grey border */
-  --color-hairline-bright: #555555;/* Medium border */
-  --color-text-dim: #888888;       /* Neutral grey */
+  --color-hairline-bright: #6B6B6B;/* Medium border */
+  --color-text-dim: #9A9A9A;       /* Neutral grey */
   --color-text-muted: #BDBDBD;     /* Light grey */
   --color-text: #E8E8E8;           /* Off-white editorial text */
   --color-white: #FFFFFF;          /* Pure starlight white */
 
   /* Platinum / Monochrome Primary Accent */
   --color-accent: #FFFFFF;
-  --color-accent-dim: #888888;
+  --color-accent-dim: #9A9A9A;
   --color-accent-subtle: #202020;
 
   /* Functional status indicators */
@@ -231,7 +231,6 @@ h1, h2, h3, h4, p, span, a, button, li, dd, dt {
   letter-spacing: 0.24em;
   text-transform: uppercase;
   color: var(--color-text-dim);
-  opacity: 0.7;
 }
 
 /* Subtle Cosmic Grid Texture */
