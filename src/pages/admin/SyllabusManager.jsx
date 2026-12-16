@@ -22,6 +22,7 @@ import {
 } from "../../components/atoms.jsx";
 import { getAllSubjects, getSyllabus, saveSyllabus } from "../../firebase/db.js";
 import { uploadSyllabusPDF } from "../../lib/cloudinary.js";
+import { validatePdfFile } from "../../utils/validatePdf.js";
 
 function ModuleEditor({ module, onChange, onRemove }) {
   const topicsText = (module.topics ?? []).join(", ");
@@ -47,6 +48,7 @@ function ModuleEditor({ module, onChange, onRemove }) {
           value={module.title}
           onChange={(e) => onChange({ ...module, title: e.target.value })}
           placeholder="e.g. Stacks & Queues"
+          maxLength={120}
         />
       </div>
       <div className="mt-3">
@@ -136,10 +138,14 @@ export default function SyllabusManager() {
 
   const save = async () => {
     if (!subjectId) return;
+    if (modules.some((m) => !m.title.trim() || m.title.trim().length > 120)) {
+      setError("Every module needs a title (max 120 characters).");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      await saveSyllabus(subjectId, { modules, pdfUrl });
+      await saveSyllabus(subjectId, { modules: modules.map((m) => ({ ...m, title: m.title.trim() })), pdfUrl });
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
@@ -152,6 +158,8 @@ export default function SyllabusManager() {
   const uploadPdf = async (e) => {
     const f = e.target.files?.[0];
     if (!f || !subject || !subjectId) return;
+    const fileErr = await validatePdfFile(f);
+    if (fileErr) { setError(fileErr); e.target.value = ""; return; }
     setUploading(true);
     setError("");
     try {
