@@ -86,13 +86,3 @@ export function useAdminAuth() {
 
   return { user, isAdmin, loading, error, signIn, signOut };
 }
-
-/* Back-compat stubs — the old mock API. Kept so stale imports don't crash;
- * the admin gate no longer uses them. */
-export function isAdminLoggedIn() {
-  return false;
-}
-export function adminLogin() {
-  return false;
-}
-export function adminLogout() {}
