@@ -14,6 +14,7 @@ import { Link } from "react-router-dom";
 import Icon from "../components/Icon.jsx";
 import Navbar from "../components/Navbar.jsx";
 import { useAuth } from "../hooks/useAuth.js";
+import { ErrorState } from "../components/atoms.jsx";
 import {
   getRequests,
   createRequest,
@@ -129,6 +130,8 @@ export default function Requests() {
   const [requests, setRequests] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   const [upvoted, setUpvoted] = useState(() => new Set());
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState("");
@@ -143,6 +146,8 @@ export default function Requests() {
   // load requests + subjects
   useEffect(() => {
     let cancelled = false;
+    setLoadError(false);
+    setLoading(true);
     (async () => {
       try {
         const [rows, subs] = await Promise.all([getRequests(), getSubjects()]);
@@ -166,6 +171,7 @@ export default function Requests() {
         }
       } catch (err) {
         console.error("[Requests] load failed:", err);
+        if (!cancelled) setLoadError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -174,7 +180,7 @@ export default function Requests() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [nonce]);
 
   const subjectMap = useMemo(
     () => new Map(subjects.map((s) => [s.id, s])),
@@ -361,6 +367,8 @@ export default function Requests() {
           <div className="py-16 text-center">
             <span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-hairline border-t-accent" />
           </div>
+        ) : loadError ? (
+          <ErrorState title="Couldn't load requests" onRetry={() => setNonce((n) => n + 1)} />
         ) : requests.length === 0 ? (
           <div className="mx-auto max-w-md rounded-xl border border-hairline bg-surface p-10 text-center lg:p-12">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-hairline bg-canvas text-text-dim">
