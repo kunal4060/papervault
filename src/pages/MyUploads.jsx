@@ -212,7 +212,7 @@ export default function MyUploads() {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-    <div className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
+    <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-8 lg:max-w-5xl lg:pt-10">
       <div className="mb-6 flex items-start justify-between gap-4 lg:mb-8">
         <div>
           <p className="micro mb-2">History</p>
@@ -269,7 +269,7 @@ export default function MyUploads() {
           ))}
         </div>
       )}
-    </div>
+    </main>
     </div>
   );
 }
