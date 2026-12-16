@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -8,15 +8,23 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
-import Home from "./pages/Home.jsx";
-import Papers from "./pages/Papers.jsx";
-import PaperDetail from "./pages/PaperDetail.jsx";
-import Syllabus from "./pages/Syllabus.jsx";
-import Upload from "./pages/Upload.jsx";
-import MyUploads from "./pages/MyUploads.jsx";
-import Requests from "./pages/Requests.jsx";
-import Chat from "./pages/Chat.jsx";
-import AdminGate from "./pages/admin/AdminGate.jsx";
+const Home = lazy(() => import("./pages/Home.jsx"));
+const Papers = lazy(() => import("./pages/Papers.jsx"));
+const PaperDetail = lazy(() => import("./pages/PaperDetail.jsx"));
+const Syllabus = lazy(() => import("./pages/Syllabus.jsx"));
+const Upload = lazy(() => import("./pages/Upload.jsx"));
+const MyUploads = lazy(() => import("./pages/MyUploads.jsx"));
+const Requests = lazy(() => import("./pages/Requests.jsx"));
+const Chat = lazy(() => import("./pages/Chat.jsx"));
+const AdminGate = lazy(() => import("./pages/admin/AdminGate.jsx"));
+
+function PageFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-canvas" role="status" aria-busy="true">
+      <p className="text-sm text-text-dim">Loading…</p>
+    </div>
+  );
+}
 
 /**
  * PaperVault — react-router (BrowserRouter) routing.
@@ -140,6 +148,7 @@ export default function App() {
       <ScrollToTop />
       <HashRedirect />
       <RouteMeta />
+      <Suspense fallback={<PageFallback />}>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/papers" element={<Papers />} />
@@ -155,6 +164,7 @@ export default function App() {
         <Route path="/admin/*" element={<AdminGate key="admin" />} />
         <Route path="*" element={<Home />} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }
