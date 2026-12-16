@@ -200,38 +200,6 @@ export function StatCard({ label, value, sub, highlight = false }) {
   );
 }
 
-// ----------------------------------------------------- div-bar week chart ---
-/**
- * Vertical div-bar chart (Direction A: no chart library, plain divs).
- * data: [{ label: "M", value: 420 }]
- */
-export function WeekChart({ data }) {
-  const max = Math.max(...data.map((d) => d.value), 1);
-  return (
-    <div
-      className="flex h-44 items-end gap-2 md:gap-3"
-      role="img"
-      aria-label="Downloads per day, last 7 days"
-    >
-      {data.map((d) => (
-        <div key={d.label} className="flex h-full flex-1 flex-col justify-end">
-          <div className="mb-1 text-center font-mono text-[10px] tabular-nums text-text-dim">
-            {d.value}
-          </div>
-          <div
-            className="w-full rounded-t-[4px] bg-accent/85 transition-[height]"
-            style={{ height: `${Math.max(6, (d.value / max) * 100)}%` }}
-            title={`${d.label}: ${d.value} downloads`}
-          />
-          <div className="mt-1.5 text-center text-[11px] font-semibold uppercase text-text-dim">
-            {d.label}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // ------------------------------------------------------------- empty state ---
 export function EmptyState({ icon, title, hint }) {
   return (
