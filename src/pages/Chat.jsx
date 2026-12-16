@@ -98,8 +98,8 @@ function MessageBubble({ msg, isOwn, onDelete }) {
           {isOwn && (
             <button
               onClick={() => onDelete(msg.id)}
-              aria-label="Delete message"
-              className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-dim transition-opacity hover:bg-surface-plus hover:text-brick md:opacity-0 md:group-hover:opacity-100"
+              aria-label="Delete this message"
+              className="ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-dim transition-opacity hover:bg-surface-plus hover:text-brick focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
             >
               <Icon name="trash" size={15} />
             </button>
@@ -184,7 +184,7 @@ export default function Chat() {
   return (
     <div className="min-h-screen bg-canvas text-text">
       <Navbar />
-    <div className="mx-auto flex h-[calc(100dvh-4rem)] max-w-6xl flex-col px-4 pb-4 pt-4 lg:h-[calc(100dvh-4.5rem)] lg:max-w-7xl lg:px-6 lg:pt-6 xl:max-w-[1400px]">
+    <main id="main" className="mx-auto flex h-[calc(100dvh-4rem)] max-w-6xl flex-col px-4 pb-4 pt-4 lg:h-[calc(100dvh-4.5rem)] lg:max-w-7xl lg:px-6 lg:pt-6 xl:max-w-[1400px]">
       {/* header */}
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 lg:mb-4">
         <div>
@@ -328,7 +328,8 @@ export default function Chat() {
                     }
                   }}
                   placeholder="Ask an academic question or share notes…"
-                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-3 text-sm text-text placeholder:text-text-dim/80 focus:border-accent-dim focus:outline-none"
+                  aria-label="Message"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-hairline-bright bg-canvas px-3 text-sm text-text placeholder:text-text-dim focus:border-accent-dim focus:outline-none"
                 />
                 <button
                   onClick={handleSend}
@@ -360,7 +361,7 @@ export default function Chat() {
           )}
         </section>
       </div>
-    </div>
+    </main>
     </div>
   );
 }
