@@ -22,21 +22,3 @@ export function buildPaperFileName(code, examType, year, slot) {
       .toUpperCase();
   return `${clean(code)}_${clean(examType)}_${clean(year)}_${clean(slot)}.pdf`;
 }
-
-/**
- * Extract {code, examType, year, slot} back out of an auto-generated filename.
- * Returns null if the name doesn't match the standard format.
- * @param {string} fileName
- */
-export function parsePaperFileName(fileName) {
-  const m = /^([A-Z0-9]+)_([A-Z0-9_-]+)_(\d{4})_([A-Z0-9]+)\.pdf$/i.exec(
-    fileName.trim()
-  );
-  if (!m) return null;
-  return {
-    code: m[1].toUpperCase(),
-    examType: m[2].replace(/_/g, " ").toUpperCase(),
-    year: Number(m[3]),
-    slot: m[4].toUpperCase(),
-  };
-}
