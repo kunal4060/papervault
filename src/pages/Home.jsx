@@ -14,7 +14,6 @@ import {
 } from "../components/sections.jsx";
 import {
   FloatingParticleField,
-  DepthLayer,
   FloatingRing,
   FloatingFrame,
   FloatingGrid,
@@ -24,9 +23,10 @@ import {
   FloatingPaperStack,
 } from "../components/3d/FloatingSpace.jsx";
 import { useSubjects } from "../hooks/useSubjects.js";
+import { ErrorState } from "../components/atoms.jsx";
 import { getStats, getTrendingPapers, subscribeExamCountdown, DEFAULT_EXAM_COUNTDOWN } from "../firebase/db.js";
 
-/** Format "2026-10-31" → "31 Oct"; pair → "31 Oct – 6 Nov 2026". */
+/** Format "2027-01-25" → "25 Jan"; pair → "25 Jan – 1 Feb 2027". */
 function formatDateRange(startDate, endDate) {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const fmt = (iso) => {
@@ -41,14 +41,22 @@ function formatDateRange(startDate, endDate) {
   return `${s} – ${e} ${year}`;
 }
 
-/** Build the banner countdown from admin settings. Null = exam over, hide. */
+/** Build the banner countdown from admin settings. Null = unset/over, hide. */
 function buildCountdown(settings) {
+  if (!settings?.startDate || !settings?.endDate) return null;
   const startsAt = new Date(`${settings.startDate}T00:00:00+05:30`);
-  const daysLeft = Math.ceil((startsAt - Date.now()) / 86400000);
-  if (Number.isNaN(daysLeft) || daysLeft < 0) return null; // exam khatam — banner mat dikhao
+  const endsAt = new Date(`${settings.endDate}T23:59:59+05:30`);
+  const now = Date.now();
+  if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) return null;
+  if (now > endsAt.getTime()) return null; // exam over — banner mat dikhao
+  const ongoing = now >= startsAt.getTime();
+  const daysLeft = ongoing
+    ? Math.ceil((endsAt.getTime() - now) / 86400000)
+    : Math.ceil((startsAt.getTime() - now) / 86400000);
   return {
     exam: settings.examType,
     daysLeft,
+    ongoing,
     dateLabel: settings.label?.trim()
       ? settings.label.trim()
       : `${formatDateRange(settings.startDate, settings.endDate)} · All slots`,
@@ -73,11 +81,13 @@ function handleSearch(navigate, q, exam) {
 
 export default function Home() {
   const navigate = useNavigate();
-  const { data: subjects } = useSubjects();
+  const { data: subjects, loading: subjectsLoading, error: subjectsError, refetch: refetchSubjects } = useSubjects();
   const [stats, setStats] = useState(null);
   const [statsFailed, setStatsFailed] = useState(false);
   const [trending, setTrending] = useState([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
+  const [trendingFailed, setTrendingFailed] = useState(false);
+  const [nonce, setNonce] = useState(0);
   const [countdownSettings, setCountdownSettings] = useState(DEFAULT_EXAM_COUNTDOWN);
 
   useEffect(() => {
@@ -90,6 +100,9 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false;
+    setStatsFailed(false);
+    setTrendingFailed(false);
+    setTrendingLoading(true);
     getStats()
       .then((s) => {
         if (!cancelled) setStats(s);
@@ -108,12 +121,15 @@ export default function Home() {
         }
       })
       .catch(() => {
-        if (!cancelled) setTrendingLoading(false);
+        if (!cancelled) {
+          setTrendingFailed(true);
+          setTrendingLoading(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [nonce]);
 
   const popular = useMemo(
     () => subjects.map((s) => ({ ...s, codes: s.codes ?? [] })).slice(0, 8),
@@ -209,9 +225,13 @@ export default function Home() {
                 }
               />
               <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 lg:gap-5">
-                {popular.map((s) => (
-                  <SubjectCard key={s.id} subject={s} />
-                ))}
+                {subjectsError ? (
+                  <ErrorState title="Couldn't load subjects" onRetry={refetchSubjects} className="col-span-2 md:col-span-4" />
+                ) : subjectsLoading && popular.length === 0 ? (
+                  <p className="col-span-2 text-sm text-text-dim md:col-span-4">Loading subjects…</p>
+                ) : (
+                  popular.map((s) => <SubjectCard key={s.id} subject={s} />)
+                )}
               </div>
             </section>
 
@@ -258,6 +278,8 @@ export default function Home() {
                     </div>
                   ))}
                 </div>
+              ) : trendingFailed ? (
+                <ErrorState title="Couldn't load trending papers" onRetry={() => setNonce((n) => n + 1)} />
               ) : trending.length === 0 ? (
                 <div className="metallic-card rounded-2xl p-8 text-center">
                   <p className="text-sm text-text-dim">
