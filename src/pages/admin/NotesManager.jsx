@@ -29,6 +29,7 @@ import {
   deleteNote,
 } from "../../firebase/db.js";
 import { uploadNotePDF } from "../../lib/cloudinary.js";
+import { pdfFileError, validatePdfFile } from "../../utils/validatePdf.js";
 
 export default function NotesManager() {
   const [rows, setRows] = useState([]);
@@ -104,7 +105,18 @@ export default function NotesManager() {
   const subjectOf = (note) => subjects.find((s) => s.id === note.subjectId);
 
   const upload = async () => {
-    if (!form.title.trim() || !form.module || !file || !formSubject) return;
+    const title = form.title.trim();
+    if (!title || title.length > 120) { setError("Note title is required (max 120 characters)."); return; }
+    if (!form.module || !formModules.some((m) => String(m.number) === String(form.module))) {
+      setError("Select a syllabus module."); return;
+    }
+    const pages = form.pages === "" ? 0 : Number(form.pages);
+    if (!Number.isInteger(pages) || pages < 0 || pages > 2000) {
+      setError("Pages must be a whole number between 1 and 2000."); return;
+    }
+    const fileErr = await validatePdfFile(file);
+    if (fileErr) { setError(fileErr); return; }
+    if (!formSubject) return;
     setUploading(true);
     setError("");
     try {
@@ -119,11 +131,11 @@ export default function NotesManager() {
       await createNote({
         subjectId: form.subjectId,
         subjectCode: formSubject.code,
-        title: form.title.trim(),
+        title,
         syllabusModule: moduleNum,
         fileUrl: url,
         filePath: path,
-        pages: Number(form.pages) || 0,
+        pages,
         uploadedBy: "admin",
         verified: true,
       });
@@ -203,6 +215,7 @@ export default function NotesManager() {
               value={form.title}
               onChange={setF("title")}
               placeholder="e.g. Stacks & Queues — Master Notes"
+              maxLength={120}
             />
           </div>
           <div>
@@ -211,6 +224,7 @@ export default function NotesManager() {
               id="nm-pages"
               type="number"
               min="1"
+              max="2000"
               value={form.pages}
               onChange={setF("pages")}
               placeholder="24"
@@ -230,10 +244,18 @@ export default function NotesManager() {
                 className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) {
-                    setFile(f);
-                    setFileName(f.name);
+                  if (!f) return;
+                  const err = pdfFileError(f);
+                  if (err) {
+                    setError(err);
+                    setFile(null);
+                    setFileName("");
+                    e.target.value = "";
+                    return;
                   }
+                  setError("");
+                  setFile(f);
+                  setFileName(f.name);
                 }}
               />
             </label>
