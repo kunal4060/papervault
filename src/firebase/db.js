@@ -163,8 +163,16 @@ export async function getPapers(subjectId, filters = {}) {
 
 /** Single paper by id (any status — detail page is public). */
 export async function getPaper(id) {
+  if (!id) return null;
   const snap = await getDoc(doc(db, "papers", id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  if (snap.exists()) return { id: snap.id, ...snap.data() };
+  // Legacy links were /papers/paper-<id>; SubjectRoute strips the prefix.
+  // If a doc was ever seeded with the full "paper-xxx" as its id, find it too.
+  if (!id.startsWith("paper-")) {
+    const legacy = await getDoc(doc(db, "papers", `paper-${id}`));
+    if (legacy.exists()) return { id: legacy.id, ...legacy.data() };
+  }
+  return null;
 }
 
 /** All papers, any status (admin). */
@@ -500,12 +508,22 @@ export async function getChatRooms() {
 export function subscribeChatMessages(roomId, cb) {
   const q = query(
     collection(db, "chatRooms", roomId, "messages"),
-    orderBy("createdAt", "asc"),
+    orderBy("createdAt", "desc"),
     limit(200)
   );
   return onSnapshot(
     q,
-    (snap) => cb(snap.docs.map(toRow), null),
+    // desc+limit(200) = LATEST 200; reverse back to asc for display.
+    // (asc+limit(200) froze rooms at their first 200 messages.)
+    // serverTimestamps:"estimate" so a just-sent message (pending
+    // serverTimestamp) doesn't render with a null/epoch time.
+    (snap) =>
+      cb(
+        snap.docs
+          .map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }))
+          .reverse(),
+        null
+      ),
     (err) => cb([], err)
   );
 }
@@ -534,11 +552,12 @@ export async function deleteChatMessage(roomId, messageId) {
 /*     label?, updatedAt }                                          */
 /* ---------------------------------------------------------------- */
 
-/** Default shown when the settings doc doesn't exist yet. */
+/** Default when the settings doc doesn't exist: no countdown until admin sets one.
+ *  Never hardcode a real exam window here — it goes stale (Oct/Nov 2026 did). */
 export const DEFAULT_EXAM_COUNTDOWN = {
-  examType: "Lab FAT",
-  startDate: "2026-10-31",
-  endDate: "2026-11-06",
+  examType: "CAT-1",
+  startDate: "",
+  endDate: "",
   label: "",
 };
 
