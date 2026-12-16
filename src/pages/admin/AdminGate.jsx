@@ -19,6 +19,7 @@ import { useAdminAuth } from "./adminAuth.js";
 import { MicroLabel, Button } from "../../components/atoms.jsx";
 import BrandLogo from "../../components/BrandLogo.jsx";
 import Icon from "../../components/Icon.jsx";
+import NotFound from "../NotFound.jsx";
 
 function Center({ children }) {
   return (
@@ -80,6 +81,11 @@ export default function AdminGate({ sub: subProp }) {
     return null;
   }
 
+  const KNOWN = ["moderation", "subjects", "syllabus", "notes", "papers", "users", "exam", "bulk-import"];
+  const parts = splat?.split("/").filter(Boolean) ?? [];
+  const rawParts = subProp != null ? (subProp ? [subProp] : []) : parts;
+  if (!(sub === "" && rawParts.length === 0) && (rawParts.length !== 1 || !KNOWN.includes(sub)))
+    return <NotFound />;
   const Page =
     sub === "moderation" ? Moderation :
     sub === "subjects" ? Subjects :
