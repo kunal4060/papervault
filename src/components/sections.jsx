@@ -1,9 +1,9 @@
-import { useState, useRef, useEffect } from "react";
+import { lazy, Suspense, useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
 import BrandLogo from "./BrandLogo.jsx";
 import Card3D from "./3d/Card3D.jsx";
-import InteractiveVaultScene from "./3d/InteractiveVaultScene.jsx";
+const InteractiveVaultScene = lazy(() => import("./3d/InteractiveVaultScene.jsx"));
 import {
   FloatingRing,
   FloatingFrame,
@@ -112,9 +112,7 @@ export function PaperRow({ paper }) {
         {/* Primary Document Icon Surface */}
         <div
           onClick={handlePreview}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handlePreview(e)}
+          aria-hidden="true"
           className={`relative z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-[#161616] text-[#888888] transition-all duration-300 ${
             isDownloading
               ? "scale-90 border-white text-white shadow-[0_0_15px_rgba(255,255,255,0.4)]"
@@ -153,12 +151,12 @@ export function PaperRow({ paper }) {
         <button
           type="button"
           onClick={handlePreview}
-          className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-all ${
+          className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border transition-all ${
             isOpening
               ? "border-white bg-white text-black scale-105"
               : "border-[#262626] bg-[#111111] text-[#888888] hover:border-[#666666] hover:text-white active:scale-95"
           }`}
-          aria-label="Paper preview"
+          aria-label={`Paper preview: ${paper.fileName}`}
           title="Paper preview"
         >
           <Icon name="eye" size={17} />
@@ -168,12 +166,12 @@ export function PaperRow({ paper }) {
             href={paper.fileUrl}
             download={paper.fileName}
             onClick={handleDownload}
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-all ${
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border transition-all ${
               isDownloading
                 ? "border-white bg-white text-black scale-105"
                 : "border-[#262626] bg-[#111111] text-[#888888] hover:border-[#666666] hover:text-white active:scale-95 group-hover:translate-x-0.5"
             }`}
-            aria-label="Direct download"
+            aria-label={`Direct download: ${paper.fileName}`}
             title="Direct download"
           >
             <Icon name="download" size={16} />
@@ -182,8 +180,8 @@ export function PaperRow({ paper }) {
           <button
             type="button"
             onClick={handlePreview}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#262626] bg-[#111111] text-[#888888] transition-all hover:border-[#666666] hover:text-white active:scale-95 group-hover:translate-x-0.5"
-            aria-label="View Details"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#262626] bg-[#111111] text-[#888888] transition-all hover:border-[#666666] hover:text-white active:scale-95 group-hover:translate-x-0.5"
+            aria-label={`View details: ${paper.fileName}`}
             title="View Details"
           >
             <Icon name="chevR" size={17} />
@@ -261,8 +259,8 @@ export function ExamCountdown({ countdown }) {
 // --------------------------------------------------------------------------
 // StatStrip — Monolithic metric display with spatial coordinate markers
 // --------------------------------------------------------------------------
-export function StatStrip({ stats, failed = false }) {
-  const dash = (v) => (failed ? "—" : v);
+export function StatStrip({ stats, failed = false, loading = false }) {
+  const dash = (v) => (failed || loading ? "—" : v);
   const items = [
     { n: dash(stats.papers.toLocaleString("en-IN")), label: "Papers in Vault", tag: "DOCS-V2" },
     { n: dash(String(stats.subjects)), label: "Subjects Covered", tag: "CURRICULUM" },
@@ -281,7 +279,7 @@ export function StatStrip({ stats, failed = false }) {
               key={s.label}
               className={`text-center ${idx > 0 ? "md:pl-6" : ""} ${idx < 3 ? "md:pr-6" : ""}`}
             >
-              <div className="coord-marker mb-1.5 opacity-60">[{s.tag}]</div>
+              <div className="coord-marker mb-1.5">[{s.tag}]</div>
               <dt className="sr-only">{s.label}</dt>
               <dd className="font-display text-3xl font-extrabold tracking-tight tabular-nums text-white md:text-[40px]">
                 {s.n}
@@ -301,12 +299,7 @@ export function StatStrip({ stats, failed = false }) {
 // HowItWorks — 3-Step Spatial Architecture (Chambers, not cards)
 // --------------------------------------------------------------------------
 export function HowItWorks() {
-  const navigate = useNavigate();
   const [, setActiveStep] = useState(null);
-
-  const handleStepClick = (to) => {
-    navigate(to);
-  };
 
   return (
     <div className="relative pt-4 pb-2">
@@ -338,13 +331,10 @@ export function HowItWorks() {
         {/* CHAMBER 01: THE SEARCH TERMINAL                              */}
         {/* ------------------------------------------------------------- */}
         <Card3D maxTilt={8} scale={1.02} className="h-full">
-          <div
-            onClick={() => handleStepClick("/papers")}
+          <Link
+            to="/papers"
             onMouseEnter={() => setActiveStep("01")}
             onMouseLeave={() => setActiveStep(null)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handleStepClick("/papers")}
             className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-all duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
             style={{ transformStyle: "preserve-3d" }}
           >
@@ -361,7 +351,7 @@ export function HowItWorks() {
                   <span className="font-mono text-xs font-bold tracking-widest text-white">
                     PROTOCOL // 01
                   </span>
-                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#666666] sm:inline-block">
+                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-text-dim sm:inline-block">
                     [TERMINAL]
                   </span>
                 </div>
@@ -417,20 +407,17 @@ export function HowItWorks() {
                 <Icon name="chevR" size={13} />
               </span>
             </div>
-          </div>
+          </Link>
         </Card3D>
 
         {/* ------------------------------------------------------------- */}
         {/* CHAMBER 02: THE DOCUMENT STACK DECK                          */}
         {/* ------------------------------------------------------------- */}
         <Card3D maxTilt={8} scale={1.02} className="h-full">
-          <div
-            onClick={() => handleStepClick("/papers")}
+          <Link
+            to="/papers"
             onMouseEnter={() => setActiveStep("02")}
             onMouseLeave={() => setActiveStep(null)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handleStepClick("/papers")}
             className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-all duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
             style={{ transformStyle: "preserve-3d" }}
           >
@@ -447,7 +434,7 @@ export function HowItWorks() {
                   <span className="font-mono text-xs font-bold tracking-widest text-white">
                     PROTOCOL // 02
                   </span>
-                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#666666] sm:inline-block">
+                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-text-dim sm:inline-block">
                     [INSPECTION]
                   </span>
                 </div>
@@ -487,7 +474,7 @@ export function HowItWorks() {
                     <div className="h-1 w-full rounded bg-white/30" />
                     <div className="h-1 w-2/3 rounded bg-white/20" />
                   </div>
-                  <div className="flex items-center justify-between text-[7px] text-[#666666]">
+                  <div className="flex items-center justify-between text-[7px] text-text-dim">
                     <span>SEALED</span>
                     <span className="text-white font-bold">PDF READY</span>
                   </div>
@@ -510,20 +497,17 @@ export function HowItWorks() {
                 <Icon name="chevR" size={13} />
               </span>
             </div>
-          </div>
+          </Link>
         </Card3D>
 
         {/* ------------------------------------------------------------- */}
         {/* CHAMBER 03: THE VAULT INGESTION PORT                         */}
         {/* ------------------------------------------------------------- */}
         <Card3D maxTilt={8} scale={1.02} className="h-full">
-          <div
-            onClick={() => handleStepClick("/upload")}
+          <Link
+            to="/upload"
             onMouseEnter={() => setActiveStep("03")}
             onMouseLeave={() => setActiveStep(null)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && handleStepClick("/upload")}
             className="metallic-card group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-3xl p-6 md:p-7 select-none preserve-3d transition-all duration-300 hover:border-white/30 hover:shadow-[0_24px_50px_-16px_rgba(0,0,0,0.9)] active:scale-[0.98]"
             style={{ transformStyle: "preserve-3d" }}
           >
@@ -540,7 +524,7 @@ export function HowItWorks() {
                   <span className="font-mono text-xs font-bold tracking-widest text-white">
                     PROTOCOL // 03
                   </span>
-                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-[#666666] sm:inline-block">
+                  <span className="hidden font-mono text-[9px] uppercase tracking-wider text-text-dim sm:inline-block">
                     [PORTAL]
                   </span>
                 </div>
@@ -572,7 +556,7 @@ export function HowItWorks() {
 
                 {/* Vault Ingestion Port Aperture */}
                 <div className="mt-2 flex w-36 items-center justify-between rounded border border-white/20 bg-[#060606] px-2 py-1 shadow-[inset_0_2px_6px_black] transition-all duration-300 group-hover:border-white/50 group-hover:shadow-[0_0_12px_rgba(255,255,255,0.15)]">
-                  <span className="font-mono text-[8px] text-[#666666]">// VAULT PORT</span>
+                  <span className="font-mono text-[8px] text-text-dim">// VAULT PORT</span>
                   <span className="h-1.5 w-1.5 rounded-full bg-white/50 group-hover:bg-white animate-pulse" />
                 </div>
               </div>
@@ -593,7 +577,7 @@ export function HowItWorks() {
                 <Icon name="chevR" size={13} />
               </span>
             </div>
-          </div>
+          </Link>
         </Card3D>
       </div>
     </div>
@@ -607,7 +591,9 @@ export function UploadCta() {
   return (
     <div className="relative overflow-hidden rounded-3xl border border-hairline bg-[#0E0E0E] p-8 text-center md:p-14 lg:p-18">
       {/* 3D Interactive Vault Backdrop */}
-      <InteractiveVaultScene />
+      <Suspense fallback={<div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden opacity-45 bg-[radial-gradient(circle_at_50%_50%,rgba(255,255,255,0.05),transparent)]" />}>
+        <InteractiveVaultScene />
+      </Suspense>
 
       {/* Atmospheric Spatial Elements */}
       <FloatingRing size={480} tiltX={75} tiltY={10} opacity={0.12} className="-top-24 left-1/2" style={{ marginLeft: -240 }} />
@@ -701,7 +687,7 @@ export function Footer() {
               <Link
                 key={l}
                 to={to}
-                className="group flex items-center gap-1.5 text-[#888888] transition-all duration-200 hover:text-white active:scale-95"
+                className="group flex min-h-[44px] items-center gap-1.5 text-[#888888] transition-all duration-200 hover:text-white active:scale-95"
               >
                 <span className="inline-block h-1 w-1 rounded-full bg-white opacity-0 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-1" />
                 <span className="transition-transform duration-200 group-hover:translate-x-1 font-medium">
@@ -713,7 +699,7 @@ export function Footer() {
         </div>
 
         {/* Bottom Metadata Bar */}
-        <div className="mt-12 flex flex-col flex-wrap items-center justify-between gap-4 border-t border-[#222222] pt-6 text-center text-xs text-[#666666] sm:flex-row sm:text-left">
+        <div className="mt-12 flex flex-col flex-wrap items-center justify-between gap-4 border-t border-[#222222] pt-6 text-center text-xs text-text-dim sm:flex-row sm:text-left">
           <p className="min-w-0">VIT-AP Student Community Vault &middot; Educational & research use only.</p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <span className="coord-marker">EST. 2026 // OPEN ARCHIVE PROTOCOL</span>
