@@ -21,6 +21,7 @@ import {
 import {
   Button,
   Card,
+  ErrorState,
   MicroLabel,
   Badge,
   Highlight,
@@ -31,7 +32,7 @@ import { IcoDoc, IcoDownload, IcoEye, IcoChevron, IcoArrowLeft, IcoAlert } from 
 function SubjectList({ onOpen }) {
   const [q, setQ] = useState("");
   // Subjects Firestore se (useSubjects hook) — active, code-wise sorted.
-  const { data: rawSubjects, loading } = useSubjects();
+  const { data: rawSubjects, loading, error, refetch } = useSubjects();
   const list = useMemo(() => {
     const query = q.trim().toLowerCase();
     return rawSubjects
@@ -69,6 +70,9 @@ function SubjectList({ onOpen }) {
         {loading && (
           <p className="text-sm text-text-dim">Loading subjects…</p>
         )}
+        {!loading && error && (
+          <ErrorState title="Couldn't load subjects" onRetry={refetch} className="lg:col-span-2" />
+        )}
         {!loading &&
           list.map((s) => (
             <button
@@ -94,7 +98,7 @@ function SubjectList({ onOpen }) {
               <IcoChevron className="h-4 w-4 -rotate-90 shrink-0 text-text-dim" />
             </button>
           ))}
-        {!loading && list.length === 0 && (
+        {!loading && !error && list.length === 0 && (
           <p className="rounded-[12px] border border-dashed border-hairline px-6 py-10 text-center text-sm text-text-dim lg:col-span-2">
             No matching subjects found. Check course code and try again.
           </p>
@@ -280,8 +284,11 @@ function SubjectDetail({ subjectId, onBack }) {
   const [subject, setSubject] = useState(null);
   const [subjectLoading, setSubjectLoading] = useState(true);
   const [resolvedId, setResolvedId] = useState(null);
+  const [subjectError, setSubjectError] = useState(false);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setSubjectError(false);
     setSubjectLoading(true);
     setResolvedId(null);
     resolveSubject(subjectId)
@@ -296,16 +303,17 @@ function SubjectDetail({ subjectId, onBack }) {
         if (!cancelled) {
           setSubject(null);
           setResolvedId(null);
+          setSubjectError(true);
           setSubjectLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [subjectId]);
+  }, [subjectId, nonce]);
 
   // Syllabus + notes: useSyllabus hook (Firestore-backed) — resolved doc id se.
-  const { syllabus, notes, loading: sylLoading } = useSyllabus(resolvedId);
+  const { syllabus, notes, loading: sylLoading, error: sylError, refetch: refetchSyllabus } = useSyllabus(resolvedId);
   const [openModule, setOpenModule] = useState(1);
 
   // notes grouped by module (from the hook — firebase-backed)
@@ -341,6 +349,17 @@ function SubjectDetail({ subjectId, onBack }) {
 
   const loading = subjectLoading || sylLoading;
 
+  if (!loading && subjectError) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-10 text-center">
+        <ErrorState title="Couldn't load this subject" onRetry={() => setNonce((n) => n + 1)} />
+        <Button variant="secondary" className="mt-4" onClick={onBack}>
+          Subjects
+        </Button>
+      </div>
+    );
+  }
+
   if (!loading && !subject) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-10 text-center">
@@ -374,6 +393,8 @@ function SubjectDetail({ subjectId, onBack }) {
             />
           ))}
         </div>
+      ) : sylError ? (
+        <ErrorState title="Couldn't load syllabus & notes" onRetry={refetchSyllabus} />
       ) : (
         <div className="lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-10 xl:grid-cols-[360px_minmax(0,1fr)]">
           {/* Left — sticky subject identity + syllabus PDF (desktop) */}
